@@ -127,7 +127,7 @@ public class ShareActivity extends Activity {
         }
         int max = "cookie".equals(key) ? 8192 : 2048;
         if (supported && !value.isEmpty() && value.length() <= max
-                && !value.contains("\\r") && !value.contains("\\n")) {
+                && !value.contains("\r") && !value.contains("\n")) {
             headers.put(key, value);
         }
     }
