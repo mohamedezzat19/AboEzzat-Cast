@@ -2,6 +2,7 @@ package com.aboezzat.share;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Color;
@@ -91,6 +92,114 @@ public class ShareActivity extends Activity {
     private Runnable tikTokLiveCandidateFinalize;
     private final Runnable threadsCaptureTimeout = () -> finishThreadsCapture();
 
+    private boolean isCinemaHqExternalMediaIntent(Intent intent) {
+        if (intent == null || intent.getData() == null) return false;
+        Uri data = intent.getData();
+        String scheme = data.getScheme();
+        if (data.getHost() == null
+                || !("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme))) return false;
+        String mime = intent.getType();
+        if (mime == null) return false;
+        String normalizedMime = mime.trim().toLowerCase(Locale.ROOT);
+        boolean mediaMime = normalizedMime.startsWith("video/")
+                || normalizedMime.startsWith("audio/")
+                || "application/vnd.apple.mpegurl".equals(normalizedMime)
+                || "application/x-mpegurl".equals(normalizedMime)
+                || "application/dash+xml".equals(normalizedMime);
+        if (!mediaMime) return false;
+        return intent.hasExtra("title")
+                || intent.hasExtra("android.media.intent.extra.HTTP_HEADERS")
+                || intent.hasExtra("extra_headers")
+                || intent.hasExtra("headers")
+                || intent.hasExtra("subs");
+    }
+
+    private void addCinemaHqHeader(Map<String, String> headers, String name, String rawValue) {
+        if (headers == null || name == null || rawValue == null) return;
+        String key = name.trim().toLowerCase(Locale.ROOT);
+        String value = rawValue.trim();
+        String[] allowed = {"user-agent", "referer", "origin", "accept", "accept-language",
+                "cookie", "sec-fetch-site", "sec-fetch-mode", "sec-fetch-dest",
+                "sec-ch-ua", "sec-ch-ua-mobile", "sec-ch-ua-platform"};
+        boolean supported = false;
+        for (String candidate : allowed) {
+            if (candidate.equals(key)) { supported = true; break; }
+        }
+        int max = "cookie".equals(key) ? 8192 : 2048;
+        if (supported && !value.isEmpty() && value.length() <= max
+                && !value.contains("\\r") && !value.contains("\\n")) {
+            headers.put(key, value);
+        }
+    }
+
+    private Map<String, String> extractCinemaHqHeaders(Intent intent) {
+        Map<String, String> headers = new HashMap<>();
+        if (intent == null) return headers;
+        String[] bundleNames = {"android.media.intent.extra.HTTP_HEADERS", "headers"};
+        for (String name : bundleNames) {
+            try {
+                Bundle bundle = intent.getBundleExtra(name);
+                if (bundle == null) continue;
+                for (String key : bundle.keySet()) {
+                    Object value = bundle.get(key);
+                    if (value instanceof String) addCinemaHqHeader(headers, key, (String) value);
+                }
+            } catch (Exception ignored) { }
+        }
+        try {
+            String[] lines = intent.getStringArrayExtra("extra_headers");
+            if (lines != null) {
+                for (String line : lines) {
+                    if (line == null) continue;
+                    int colon = line.indexOf(':');
+                    if (colon > 0) addCinemaHqHeader(headers,
+                            line.substring(0, colon), line.substring(colon + 1));
+                }
+            }
+        } catch (Exception ignored) { }
+        String userAgent = intent.getStringExtra("android.intent.extra.user_agent");
+        if (userAgent != null) addCinemaHqHeader(headers, "user-agent", userAgent);
+        return headers;
+    }
+
+    private void handleCinemaHqExternalMediaIntent(Intent intent) {
+        Uri data = intent.getData();
+        if (data == null) {
+            finish();
+            return;
+        }
+        String mediaUrl = data.toString();
+        SharedPreferences prefs = getSharedPreferences("AboEzzatSharePrefs", MODE_PRIVATE);
+        targetTvIp = prefs.getString("tv_ip", "").trim();
+        if (targetTvIp.isEmpty()) {
+            Toast.makeText(this, "اختار الريسيفر واربطه بأمان من أبو عزت كاست أولاً", Toast.LENGTH_LONG).show();
+            finish();
+            return;
+        }
+
+        Map<String, String> headers = extractCinemaHqHeaders(intent);
+        String cookie = headers.remove("cookie");
+        if (cookie == null || cookie.isEmpty()) {
+            sendToTv(targetTvIp, mediaUrl, null, false, null, headers);
+            return;
+        }
+
+        // Cookies are session credentials. Ask before forwarding them to the paired
+        // Receiver; they are sent only in this signed playback request.
+        new AlertDialog.Builder(this)
+                .setTitle("بيانات جلسة المصدر")
+                .setMessage("CinemaHQ أرسل Cookie يحتاجه هذا المصدر. هل تسمح بإرساله إلى الريسيفر لهذا التشغيل فقط؟")
+                .setPositiveButton("السماح لهذا التشغيل", (dialog, which) -> {
+                    headers.put("cookie", cookie);
+                    sendToTv(targetTvIp, mediaUrl, null, false, null, headers);
+                })
+                .setNeutralButton("تشغيل بدون Cookie", (dialog, which) ->
+                        sendToTv(targetTvIp, mediaUrl, null, false, null, headers))
+                .setNegativeButton("إلغاء", (dialog, which) -> finish())
+                .setOnCancelListener(dialog -> finish())
+                .show();
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -109,6 +218,14 @@ public class ShareActivity extends Activity {
         Intent intent = getIntent();
         String action = intent.getAction();
         String type = intent.getType();
+
+        // CinemaHQ's built-in external-player Intent is ACTION_VIEW with a media
+        // MIME type, a title extra, and optional HTTP header extras. Receive it on
+        // the phone, then forward through Cast's existing pinned TLS/HMAC channel.
+        if (Intent.ACTION_VIEW.equals(action) && isCinemaHqExternalMediaIntent(intent)) {
+            handleCinemaHqExternalMediaIntent(intent);
+            return;
+        }
 
         if (Intent.ACTION_SEND.equals(action) && type != null) {
             String sharedText = intent.getStringExtra(Intent.EXTRA_TEXT);
