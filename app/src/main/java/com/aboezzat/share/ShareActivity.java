@@ -106,12 +106,9 @@ public class ShareActivity extends Activity {
                 || "application/vnd.apple.mpegurl".equals(normalizedMime)
                 || "application/x-mpegurl".equals(normalizedMime)
                 || "application/dash+xml".equals(normalizedMime);
-        if (!mediaMime) return false;
-        return intent.hasExtra("title")
-                || intent.hasExtra("android.media.intent.extra.HTTP_HEADERS")
-                || intent.hasExtra("extra_headers")
-                || intent.hasExtra("headers")
-                || intent.hasExtra("subs");
+        // A valid media URL and MIME type are sufficient. Some players send no
+        // title/header extras at all, so requiring optional extras drops valid links.
+        return mediaMime;
     }
 
     private void addCinemaHqHeader(Map<String, String> headers, String name, String rawValue) {
