@@ -99,6 +99,19 @@
                 <data android:scheme="https" android:mimeType="application/x-mpegurl" />
                 <data android:scheme="http" android:mimeType="application/dash+xml" />
                 <data android:scheme="https" android:mimeType="application/dash+xml" />
+                <data android:scheme="http" android:mimeType="application/octet-stream" />
+                <data android:scheme="https" android:mimeType="application/octet-stream" />
+            </intent-filter>
+            <!-- Some player pickers query media MIME types without a URI scheme. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="video/*" />
+                <data android:mimeType="audio/*" />
+                <data android:mimeType="application/vnd.apple.mpegurl" />
+                <data android:mimeType="application/x-mpegurl" />
+                <data android:mimeType="application/dash+xml" />
+                <data android:mimeType="application/octet-stream" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
