@@ -386,9 +386,24 @@ public class CastKeepAliveService extends Service {
         return new ClientHandler(monitoredInput, acceptedSocket);
     }
 
+        private String guessMediaMimeType(String name) {
+            if (name == null) return null;
+            String clean = name.trim();
+            int query = clean.indexOf('?');
+            if (query >= 0) clean = clean.substring(0, query);
+            int slash = Math.max(clean.lastIndexOf('/'), clean.lastIndexOf('\\\\'));
+            if (slash >= 0) clean = clean.substring(slash + 1);
+            int dot = clean.lastIndexOf('.');
+            if (dot < 0 || dot == clean.length() - 1) return null;
+            String extension = clean.substring(dot + 1).toLowerCase(Locale.ROOT);
+            if ("m4v".equals(extension) || "m4".equals(extension)) return "video/mp4";
+            return MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension);
+        }
+
         @Override public Response serve(IHTTPSession session) {
             String requestPath = session.getUri();
-            if (!requestPath.matches("/media\\.(jpg|mp4|m4v|mkv|webm|mov|avi|flv|mpg|mpeg|3gp|ogv|wmv|vob|ts|m2ts|mp3|m4a|aac|ogg|oga|opus|wav|flac|mid|midi)")) {
+            if (requestPath == null || !requestPath.toLowerCase(Locale.ROOT)
+                    .matches("/media\\.(jpg|mp4|m4v|mkv|webm|mov|avi|flv|mpg|mpeg|3gp|ogv|wmv|vob|ts|m2ts|mp3|m4a|aac|ogg|oga|opus|wav|flac|mid|midi)")) {
                 return newFixedLengthResponse(Response.Status.NOT_FOUND, "text/plain", "Not found");
             }
             String suppliedToken = session.getParms().get("token");
@@ -414,18 +429,18 @@ public class CastKeepAliveService extends Service {
                 if (fileLength < 0) fileLength = queryMediaLength(mediaUri);
 
                 String mime = getContentResolver().getType(mediaUri);
+                String displayName = getMediaDisplayName(mediaUri);
                 if (mime == null || mime.trim().isEmpty()
                         || "application/octet-stream".equalsIgnoreCase(mime)) {
-                    String name = getMediaDisplayName(mediaUri);
-                    if (name != null) {
-                        int dot = name.lastIndexOf('.');
-                        if (dot >= 0 && dot < name.length() - 1) {
-                            String guessed = MimeTypeMap.getSingleton()
-                                    .getMimeTypeFromExtension(name.substring(dot + 1).toLowerCase(Locale.ROOT));
-                            if (guessed != null) mime = guessed;
-                        }
-                    }
+                    String guessed = guessMediaMimeType(displayName);
+                    if (guessed == null) guessed = guessMediaMimeType(mediaUri.getLastPathSegment());
+                    if (guessed != null) mime = guessed;
                 }
+                // Android providers disagree on the legacy M4V MIME label. DLNA
+                // controllers commonly recognize it as MP4, so advertise the
+                // standardized MP4 media type for this compatible container.
+                if ("video/x-m4v".equalsIgnoreCase(mime)
+                        || "video/m4v".equalsIgnoreCase(mime)) mime = "video/mp4";
                 if (mime == null || mime.trim().isEmpty()) mime = "application/octet-stream";
 
                 // Some SAF/cloud document providers expose a readable stream but report
