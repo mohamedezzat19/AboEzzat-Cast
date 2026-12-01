@@ -391,7 +391,7 @@ public class CastKeepAliveService extends Service {
             String clean = name.trim();
             int query = clean.indexOf('?');
             if (query >= 0) clean = clean.substring(0, query);
-            int slash = Math.max(clean.lastIndexOf('/'), clean.lastIndexOf('\\\\'));
+            int slash = Math.max(clean.lastIndexOf('/'), clean.lastIndexOf('\\'));
             if (slash >= 0) clean = clean.substring(slash + 1);
             int dot = clean.lastIndexOf('.');
             if (dot < 0 || dot == clean.length() - 1) return null;
