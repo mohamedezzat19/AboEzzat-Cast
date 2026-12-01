@@ -434,6 +434,10 @@ public class CastKeepAliveService extends Service {
                         || "application/octet-stream".equalsIgnoreCase(mime)) {
                     String guessed = guessMediaMimeType(displayName);
                     if (guessed == null) guessed = guessMediaMimeType(mediaUri.getLastPathSegment());
+                    // The Cast URL route is the final MIME hint. In particular,
+                    // unknown SAF providers are routed as /media.mp4; returning
+                    // application/octet-stream here makes DLNA MIME checks reject it.
+                    if (guessed == null) guessed = guessMediaMimeType(requestPath);
                     if (guessed != null) mime = guessed;
                 }
                 // Android providers disagree on the legacy M4V MIME label. DLNA
