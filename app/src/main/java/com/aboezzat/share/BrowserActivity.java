@@ -602,7 +602,7 @@ public class BrowserActivity extends Activity {
                                 .setPositiveButton("حفظ", (d, w) -> {
                                     String custom = input.getText().toString().trim();
                                     if (custom.length() < 20 || custom.length() > 1024
-                                            || custom.contains("\\r") || custom.contains("\\n")) {
+                                            || custom.contains("\r") || custom.contains("\n")) {
                                         Toast.makeText(this, "وكيل المستخدم غير صالح", Toast.LENGTH_SHORT).show();
                                         return;
                                     }
@@ -2273,7 +2273,7 @@ public class BrowserActivity extends Activity {
             // Ask its cookie store for the exact CDN host's cookies as a fallback.
             String cookie = CookieManager.getInstance().getCookie(mediaUrl);
             if (cookie != null && !cookie.isEmpty() && cookie.length() <= 8192
-                    && !cookie.contains("\\r") && !cookie.contains("\\n")) {
+                    && !cookie.contains("\r") && !cookie.contains("\n")) {
                 result.put("cookie", cookie);
             }
         } catch (Exception ignored) {}
@@ -3326,7 +3326,7 @@ public class BrowserActivity extends Activity {
                 if ("TikTok".equalsIgnoreCase(platform)) {
                     String pageCookie = CookieManager.getInstance().getCookie(pageSnapshot);
                     if (pageCookie != null && !pageCookie.isEmpty() && pageCookie.length() <= 8192
-                            && !pageCookie.contains("\\r") && !pageCookie.contains("\\n")) {
+                            && !pageCookie.contains("\r") && !pageCookie.contains("\n")) {
                         requestHeaders.put("cookie", pageCookie);
                     }
                 }
