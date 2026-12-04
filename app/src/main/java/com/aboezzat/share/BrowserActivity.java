@@ -3465,7 +3465,7 @@ public class BrowserActivity extends Activity {
                 CheckBox cb = new CheckBox(BrowserActivity.this);
                 cb.setChecked(item.isSelected);
                 cb.setOnCheckedChangeListener((buttonView, isChecked) -> {
-                    if (isChecked && getCurrentYouTubePageUrl() != null && item.mediaType == 1) {
+                    if (isChecked && item.mediaType == 1) {
                         // Video quality choices are mutually exclusive; a separate audio
                         // rendition remains selected for muxing.
                         synchronized (capturedList) {
