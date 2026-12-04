@@ -4283,7 +4283,13 @@ public class BrowserActivity extends Activity {
             } else {
                 JSONObject item = new JSONObject();
                 item.put("url", mediaUrl);
-                item.put("sourceUrl", mediaUrl);
+                // Keep the original source page for providers whose extracted CDN
+                // URLs need page context (notably YouTube fallback and TikTok refresh).
+                String sourcePage = getCurrentYouTubePageUrl();
+                if (sourcePage == null && isTikTokPageUrl(activePageUrl)) {
+                    sourcePage = activePageUrl;
+                }
+                item.put("sourceUrl", sourcePage == null ? mediaUrl : sourcePage);
                 item.put("headers", new JSONObject(capturedHeaders == null
                         ? java.util.Collections.emptyMap() : capturedHeaders));
                 if (audioUrl != null && !audioUrl.trim().isEmpty()) item.put("audio", audioUrl);
