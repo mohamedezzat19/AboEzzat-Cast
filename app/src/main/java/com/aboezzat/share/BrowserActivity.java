@@ -165,6 +165,7 @@ public class BrowserActivity extends Activity {
     private final List<CapturedMedia> capturedList = Collections.synchronizedList(new ArrayList<CapturedMedia>());
     private BaseAdapter capturedMediaAdapter;
     private final Set<String> mp4ProbeRequests = Collections.synchronizedSet(new HashSet<String>());
+    private final Set<String> hlsVariantProbeRequests = Collections.synchronizedSet(new HashSet<String>());
     private final OkHttpClient client = new OkHttpClient();
     private String tvIp = "";
     private String lastDiscoveredPoster = "";
@@ -2209,6 +2210,7 @@ public class BrowserActivity extends Activity {
         }
         lastDiscoveredPoster = "";
         lastDiscoveredTitle = "";
+        hlsVariantProbeRequests.clear();
         runOnUiThread(() -> {
             if (btnCast != null) {
                 btnCast.clearAnimation();
@@ -2416,8 +2418,8 @@ public class BrowserActivity extends Activity {
             } else {
                 int videoCount = 0;
                 for (CapturedMedia item : capturedList) if (item.mediaType == 1) videoCount++;
-                // Keep a few renditions; discard the lowest quality if more variants arrive.
-                if (videoCount >= 2) {
+                // A master playlist can expose many real quality levels; keep up to 16.
+                if (videoCount >= 16) {
                     CapturedMedia lowest = null;
                     for (CapturedMedia item : capturedList) {
                         if (item.mediaType == 1 && (lowest == null
@@ -2430,10 +2432,12 @@ public class BrowserActivity extends Activity {
 
             String cleanTitle = (title != null && !title.trim().isEmpty()) ? title.trim() : "فيديو قيد التشغيل";
             if (cleanTitle.length() > 70) cleanTitle = cleanTitle.substring(0, 70) + "...";
+            boolean hasCapturedVideo = false;
+            if (mediaType == 1) for (CapturedMedia existing : capturedList) if (existing.mediaType == 1) { hasCapturedVideo = true; break; }
             CapturedMedia newMedia = new CapturedMedia(url, cleanTitle, format, posterUrl, mediaType);
-            // Select both video renditions and the separate audio track by default.
-            // The merge action independently chooses the highest-quality video.
-            newMedia.isSelected = true;
+            // Select only the first video by default; users can choose another quality.
+            // Keep a separate audio rendition selected for muxing.
+            newMedia.isSelected = mediaType == 2 || !hasCapturedVideo;
             if (requestHeaders != null) newMedia.requestHeaders.putAll(requestHeaders);
             capturedList.add(newMedia);
             added = true;
@@ -2450,7 +2454,56 @@ public class BrowserActivity extends Activity {
                 blink.setRepeatCount(2);
                 btnCast.startAnimation(blink);
             });
+            if (mediaType == 1 && isHlsManifestUrl(url)) {
+                discoverHlsQualityVariants(url, title, posterUrl, requestHeaders, activePlaybackKey);
+            }
         }
+    }
+
+    private boolean isHlsManifestUrl(String value) {
+        if (value == null) return false;
+        String lower = value.toLowerCase(Locale.ROOT);
+        return lower.contains(".m3u8") || lower.contains("mpegurl");
+    }
+
+    private void discoverHlsQualityVariants(String manifestUrl, String title, String posterUrl,
+                                            Map<String, String> requestHeaders, String captureKey) {
+        if (captureKey == null || captureKey.isEmpty()
+                || !captureKey.equals(activePlaybackKey)
+                || !addBoundedProbeRequest(hlsVariantProbeRequests, captureKey + "|" + manifestUrl)) return;
+        Map<String, String> headers = requestHeaders == null
+                ? new LinkedHashMap<>() : new LinkedHashMap<>(requestHeaders);
+        if (!headers.containsKey("user-agent")) {
+            WebView current = getCurrentWebView();
+            if (current != null) headers.put("user-agent", current.getSettings().getUserAgentString());
+        }
+        if (!headers.containsKey("referer") && activePageUrl != null && !activePageUrl.isEmpty()) {
+            headers.put("referer", activePageUrl);
+        }
+        String cookie = CookieManager.getInstance().getCookie(manifestUrl);
+        if (!headers.containsKey("cookie") && cookie != null && !cookie.isEmpty() && cookie.length() <= 8192) {
+            headers.put("cookie", cookie);
+        }
+        AsyncTask.execute(() -> {
+            if (!isSafePublicHttpUrl(manifestUrl)) return;
+            List<HlsVariantExtractor.Variant> variants = HlsVariantExtractor.extract(manifestUrl, headers);
+            if (variants.isEmpty() || !captureKey.equals(activePlaybackKey)) return;
+            for (HlsVariantExtractor.Variant variant : variants) {
+                if (!captureKey.equals(activePlaybackKey)) return;
+                if (!isValidCapturedHttpUrl(variant.url) || isBlockedAdUrl(variant.url)) continue;
+                addCapturedMedia(variant.url,
+                        title == null || title.trim().isEmpty() ? "فيديو قيد التشغيل" : title,
+                        "🎬 " + variant.label + " • HLS",
+                        posterUrl, 1, headers);
+            }
+            runOnUiThread(() -> {
+                if (capturedMediaAdapter != null) capturedMediaAdapter.notifyDataSetChanged();
+                if (btnCast != null) btnCast.setText("📺 " + capturedList.size());
+                Toast.makeText(BrowserActivity.this,
+                        "تم العثور على " + variants.size() + " جودة HLS متاحة",
+                        Toast.LENGTH_SHORT).show();
+            });
+        });
     }
 
     private void autoSelectTracks() {
@@ -3413,8 +3466,8 @@ public class BrowserActivity extends Activity {
                 cb.setChecked(item.isSelected);
                 cb.setOnCheckedChangeListener((buttonView, isChecked) -> {
                     if (isChecked && getCurrentYouTubePageUrl() != null && item.mediaType == 1) {
-                        // YouTube quality choices are mutually exclusive: one selected
-                        // rendition must keep its own paired audio track.
+                        // Video quality choices are mutually exclusive; a separate audio
+                        // rendition remains selected for muxing.
                         synchronized (capturedList) {
                             for (CapturedMedia other : capturedList) {
                                 if (other.mediaType == 1) other.isSelected = other == item;
