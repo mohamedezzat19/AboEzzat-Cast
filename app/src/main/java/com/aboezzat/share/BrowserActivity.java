@@ -3309,11 +3309,32 @@ public class BrowserActivity extends Activity {
                 if (activePlaybackKey == null || activePlaybackKey.isEmpty()) {
                     activePlaybackKey = "social-fallback:" + pageSnapshot;
                 }
+                java.util.Map<String, String> requestHeaders = new java.util.LinkedHashMap<>();
+                WebView current = getCurrentWebView();
+                String userAgent = current == null ? "" : current.getSettings().getUserAgentString();
+                if (userAgent != null && !userAgent.trim().isEmpty()) {
+                    requestHeaders.put("user-agent", userAgent);
+                }
+                requestHeaders.put("referer", pageSnapshot);
+                requestHeaders.put("accept-language", "ar-EG,ar;q=0.9,en-US;q=0.8");
+                try {
+                    Uri pageUri = Uri.parse(pageSnapshot);
+                    if (pageUri.getScheme() != null && pageUri.getHost() != null) {
+                        requestHeaders.put("origin", pageUri.getScheme() + "://" + pageUri.getHost());
+                    }
+                } catch (Exception ignored) {}
+                if ("TikTok".equalsIgnoreCase(platform)) {
+                    String pageCookie = CookieManager.getInstance().getCookie(pageSnapshot);
+                    if (pageCookie != null && !pageCookie.isEmpty() && pageCookie.length() <= 8192
+                            && !pageCookie.contains("\\r") && !pageCookie.contains("\\n")) {
+                        requestHeaders.put("cookie", pageCookie);
+                    }
+                }
                 addCapturedMedia(mediaUrl,
                         lastDiscoveredTitle == null || lastDiscoveredTitle.trim().isEmpty()
                                 ? platform + " video" : lastDiscoveredTitle,
                         "🎬 رابط مباشر احتياطي • " + platform,
-                        lastDiscoveredPoster, 1);
+                        lastDiscoveredPoster, 1, requestHeaders);
                 if (!capturedList.isEmpty()) showMediaListDialog();
             }
 
