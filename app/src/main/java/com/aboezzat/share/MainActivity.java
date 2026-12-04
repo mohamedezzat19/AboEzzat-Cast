@@ -1899,32 +1899,71 @@ public class MainActivity extends Activity {
             JSONObject item = playlistItems.optJSONObject(i);
             if (item == null) continue;
             final int index = i;
+            final JSONObject playlistItem = item;
             Uri uri = Uri.parse(item.optString("uri", ""));
+            String savedUrl = item.optString("url", "");
             String title = item.optString("name", getMediaDisplayName(uri, i));
             LinearLayout row = new LinearLayout(this);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(dp(6), dp(6), dp(6), dp(6));
+            row.setPadding(dp(6), dp(8), dp(6), dp(8));
+
+            ImageView thumbnail = new ImageView(this);
+            thumbnail.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            thumbnail.setBackground(libraryCardBackground(0xFF303849));
+            LinearLayout.LayoutParams thumbParams = new LinearLayout.LayoutParams(dp(76), dp(58));
+            thumbParams.setMargins(0, 0, dp(10), 0);
+            row.addView(thumbnail, thumbParams);
+
+            LinearLayout textColumn = new LinearLayout(this);
+            textColumn.setOrientation(LinearLayout.VERTICAL);
             TextView label = new TextView(this);
-            label.setText((i + 1) + ". " + title + "\n" + (item.has("url") ? "رابط إنترنت" : item.optString("mime", "وسائط")));
+            label.setText((i + 1) + ". " + title);
             label.setTextColor(Color.WHITE);
-            label.setTextSize(13);
-            row.addView(label, new LinearLayout.LayoutParams(0, -2, 1f));
-            TextView up = new TextView(this); up.setText("↑"); up.setTextColor(Color.WHITE); up.setPadding(dp(8),dp(8),dp(8),dp(8));
-            TextView down = new TextView(this); down.setText("↓"); down.setTextColor(Color.WHITE); down.setPadding(dp(8),dp(8),dp(8),dp(8));
-            TextView remove = new TextView(this); remove.setText("حذف"); remove.setTextColor(0xFFFFB4AB); remove.setPadding(dp(8),dp(8),dp(8),dp(8));
-            row.addView(up); row.addView(down); row.addView(remove);
-            row.setOnClickListener(v -> {
-                String savedUrl = item.optString("url", "");
-                if (!savedUrl.isEmpty()) {
-                    castUrlDirectlyToTv(savedUrl);
+            label.setTextSize(14);
+            label.setMaxLines(2);
+            label.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            textColumn.addView(label);
+            TextView subtitle = new TextView(this);
+            subtitle.setText(savedUrl.isEmpty()
+                    ? item.optString("mime", "وسائط الهاتف")
+                    : getCompactSavedUrlLabel(savedUrl));
+            subtitle.setTextColor(0xFF9FB2CC);
+            subtitle.setTextSize(11);
+            subtitle.setMaxLines(1);
+            subtitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            textColumn.addView(subtitle);
+            row.addView(textColumn, new LinearLayout.LayoutParams(0, -2, 1f));
+
+            TextView more = new TextView(this);
+            more.setText("⋮");
+            more.setTextColor(0xFF80DEEA);
+            more.setTextSize(25);
+            more.setGravity(Gravity.CENTER);
+            more.setContentDescription("إجراءات العنصر");
+            more.setPadding(dp(10), dp(6), dp(10), dp(6));
+            row.addView(more);
+
+            Runnable playItem = () -> {
+                String targetUrl = playlistItem.optString("url", "");
+                if (!targetUrl.isEmpty()) {
+                    castUrlDirectlyToTv(targetUrl);
                 } else {
                     setSelectedMediaUri(uri);
                     castLocalMediaToTv(true);
                 }
-            });
-            up.setOnClickListener(v -> moveNamedPlaylistItem(name, index, -1));
-            down.setOnClickListener(v -> moveNamedPlaylistItem(name, index, 1));
-            remove.setOnClickListener(v -> removeNamedPlaylistItem(name, index));
+            };
+            Runnable showActions = () -> showNamedPlaylistItemActions(name, index, playlistItem, playItem);
+            row.setOnClickListener(v -> playItem.run());
+            row.setOnLongClickListener(v -> { showActions.run(); return true; });
+            more.setOnClickListener(v -> showActions.run());
+
+            if (!savedUrl.isEmpty()) {
+                String savedThumb = item.optString("thumbnail", "");
+                if (!savedThumb.isEmpty()) loadNamedPlaylistThumbnail(savedThumb, thumbnail);
+                loadNamedPlaylistPagePreview(name, savedUrl, label, thumbnail, index);
+            } else if ("content".equalsIgnoreCase(uri.getScheme())) {
+                loadLocalPlaylistThumbnail(uri, item.optString("mime", ""), thumbnail);
+            }
             rows.addView(row);
             View divider = new View(this); divider.setBackgroundColor(0xFF374151);
             rows.addView(divider, new LinearLayout.LayoutParams(-1, dp(1)));
@@ -1946,6 +1985,164 @@ public class MainActivity extends Activity {
                             showNamedPlaylistDialog(name);
                         }).setNegativeButton("إلغاء", null).show())
                 .setNegativeButton("القوائم", (d,w) -> showPlaylistDialog()).show();
+    }
+
+    private void showNamedPlaylistItemActions(String name, int index, JSONObject item, Runnable playItem) {
+        String[] actions = {"تشغيل الآن", "نقل لأعلى", "نقل لأسفل", "نسخ الرابط", "حذف"};
+        new AlertDialog.Builder(this, R.style.ModernDialogTheme)
+                .setTitle(item.optString("name", "إجراءات العنصر"))
+                .setItems(actions, (dialog, which) -> {
+                    if (which == 0) playItem.run();
+                    else if (which == 1) moveNamedPlaylistItem(name, index, -1);
+                    else if (which == 2) moveNamedPlaylistItem(name, index, 1);
+                    else if (which == 3) {
+                        String value = item.optString("url", item.optString("uri", ""));
+                        if (!value.isEmpty()) {
+                            ClipboardManager clipboard = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                            if (clipboard != null) clipboard.setPrimaryClip(ClipData.newPlainText("playlist", value));
+                            Toast.makeText(this, "تم نسخ الرابط", Toast.LENGTH_SHORT).show();
+                        }
+                    } else if (which == 4) {
+                        new AlertDialog.Builder(this, R.style.ModernDialogTheme)
+                                .setMessage("حذف هذا العنصر من القائمة؟")
+                                .setPositiveButton("حذف", (d, w) -> removeNamedPlaylistItem(name, index))
+                                .setNegativeButton("إلغاء", null).show();
+                    }
+                }).setNegativeButton("إغلاق", null).show();
+    }
+
+    private void loadLocalPlaylistThumbnail(Uri uri, String mime, ImageView target) {
+        try {
+            if (mime != null && mime.startsWith("video/")) {
+                android.media.MediaMetadataRetriever retriever = new android.media.MediaMetadataRetriever();
+                retriever.setDataSource(this, uri);
+                android.graphics.Bitmap frame = retriever.getFrameAtTime(1000000L);
+                if (frame == null) frame = retriever.getFrameAtTime(0L);
+                if (frame != null) target.setImageBitmap(frame);
+                retriever.release();
+            } else if (mime != null && mime.startsWith("image/")) {
+                target.setImageURI(uri);
+            } else {
+                target.setImageResource(android.R.drawable.ic_media_play);
+            }
+        } catch (Exception ignored) {
+            try { target.setImageURI(uri); } catch (Exception ignoredAgain) {
+                target.setImageResource(android.R.drawable.ic_media_play);
+            }
+        }
+    }
+
+    private void loadNamedPlaylistThumbnail(String imageUrl, ImageView target) {
+        if (imageUrl == null || imageUrl.trim().isEmpty()) return;
+        target.setTag(imageUrl);
+        new Thread(() -> {
+            try {
+                java.net.URL url = new java.net.URL(imageUrl);
+                java.net.HttpURLConnection connection = (java.net.HttpURLConnection) url.openConnection();
+                connection.setConnectTimeout(7000);
+                connection.setReadTimeout(7000);
+                connection.setInstanceFollowRedirects(true);
+                connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Android) AppleWebKit/537.36 Chrome/120 Safari/537.36");
+                int length = connection.getContentLength();
+                if (length > 0 && length > 3 * 1024 * 1024) { connection.disconnect(); return; }
+                java.io.ByteArrayOutputStream output = new java.io.ByteArrayOutputStream();
+                java.io.InputStream input = connection.getInputStream();
+                byte[] buffer = new byte[8192];
+                int count, total = 0;
+                while ((count = input.read(buffer)) != -1 && total < 3 * 1024 * 1024) {
+                    output.write(buffer, 0, count); total += count;
+                }
+                input.close(); connection.disconnect();
+                byte[] bytes = output.toByteArray();
+                android.graphics.BitmapFactory.Options bounds = new android.graphics.BitmapFactory.Options();
+                bounds.inJustDecodeBounds = true;
+                android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.length, bounds);
+                android.graphics.BitmapFactory.Options options = new android.graphics.BitmapFactory.Options();
+                options.inSampleSize = Math.max(1, Math.min(bounds.outWidth / 320, bounds.outHeight / 240));
+                android.graphics.Bitmap bitmap = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.length, options);
+                if (bitmap != null) runOnUiThread(() -> {
+                    if (imageUrl.equals(target.getTag())) target.setImageBitmap(bitmap);
+                });
+            } catch (Exception ignored) {}
+        }, "playlist-thumb").start();
+    }
+
+    private void loadNamedPlaylistPagePreview(String playlistName, String pageUrl, TextView titleView,
+                                               ImageView thumbnailView, int originalIndex) {
+        if (pageUrl == null || pageUrl.trim().isEmpty() || Boolean.TRUE.equals(titleView.getTag())) return;
+        titleView.setTag(Boolean.TRUE);
+        new Thread(() -> {
+            java.net.HttpURLConnection connection = null;
+            try {
+                java.net.URL page = new java.net.URL(pageUrl);
+                connection = (java.net.HttpURLConnection) page.openConnection();
+                connection.setConnectTimeout(7000);
+                connection.setReadTimeout(7000);
+                connection.setInstanceFollowRedirects(true);
+                connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36");
+                connection.setRequestProperty("Accept", "text/html,application/xhtml+xml");
+                java.io.InputStream input = connection.getInputStream();
+                java.io.ByteArrayOutputStream output = new java.io.ByteArrayOutputStream();
+                byte[] buffer = new byte[8192]; int count, total = 0;
+                while ((count = input.read(buffer)) != -1 && total < 512 * 1024) {
+                    output.write(buffer, 0, count); total += count;
+                }
+                input.close();
+                String html = output.toString("UTF-8");
+                String pageTitle = extractPlaylistMeta(html, "og:title");
+                if (pageTitle.isEmpty()) pageTitle = extractPlaylistMeta(html, "twitter:title");
+                if (pageTitle.isEmpty()) {
+                    java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("(?is)<title[^>]*>(.*?)</title>").matcher(html);
+                    if (matcher.find()) pageTitle = android.text.Html.fromHtml(matcher.group(1), android.text.Html.FROM_HTML_MODE_LEGACY).toString().trim();
+                }
+                String image = extractPlaylistMeta(html, "og:image");
+                if (image.isEmpty()) image = extractPlaylistMeta(html, "twitter:image");
+                if (!image.isEmpty()) image = new java.net.URL(page, image).toString();
+                final String resolvedTitle = pageTitle;
+                final String resolvedImage = image;
+                runOnUiThread(() -> {
+                    if (!resolvedTitle.isEmpty()) titleView.setText((originalIndex + 1) + ". " + resolvedTitle);
+                    if (!resolvedImage.isEmpty()) {
+                        loadNamedPlaylistThumbnail(resolvedImage, thumbnailView);
+                        persistNamedPlaylistPreview(playlistName, pageUrl, resolvedTitle, resolvedImage);
+                    }
+                });
+            } catch (Exception ignored) {
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+        }, "playlist-meta").start();
+    }
+
+    private String extractPlaylistMeta(String html, String key) {
+        if (html == null || key == null) return "";
+        java.util.regex.Matcher tags = java.util.regex.Pattern.compile("(?is)<meta\\b[^>]*>").matcher(html);
+        while (tags.find()) {
+            String tag = tags.group();
+            java.util.regex.Matcher property = java.util.regex.Pattern.compile("(?is)(?:property|name)\\s*=\\s*['\\\"]" + java.util.regex.Pattern.quote(key) + "['\\\"]").matcher(tag);
+            if (!property.find()) continue;
+            java.util.regex.Matcher content = java.util.regex.Pattern.compile("(?is)content\\s*=\\s*(['\\\"])(.*?)\\1").matcher(tag);
+            if (content.find()) return android.text.Html.fromHtml(content.group(2), android.text.Html.FROM_HTML_MODE_LEGACY).toString().trim();
+        }
+        return "";
+    }
+
+    private void persistNamedPlaylistPreview(String playlistName, String pageUrl, String title, String thumbnail) {
+        try {
+            JSONObject all = loadNamedPlaylists();
+            JSONArray current = all.optJSONArray(playlistName);
+            if (current == null) return;
+            for (int i = 0; i < current.length(); i++) {
+                JSONObject entry = current.optJSONObject(i);
+                if (entry != null && pageUrl.equals(entry.optString("url", ""))) {
+                    if (title != null && !title.trim().isEmpty()) entry.put("name", title);
+                    if (thumbnail != null && !thumbnail.trim().isEmpty()) entry.put("thumbnail", thumbnail);
+                    putNamedPlaylistItems(all, playlistName, current);
+                    saveNamedPlaylists(all);
+                    return;
+                }
+            }
+        } catch (Exception ignored) {}
     }
 
     private void openNamedPlaylistPicker(String name) {
