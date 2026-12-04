@@ -3343,7 +3343,20 @@ public class BrowserActivity extends Activity {
 
                 CheckBox cb = new CheckBox(BrowserActivity.this);
                 cb.setChecked(item.isSelected);
-                cb.setOnCheckedChangeListener((buttonView, isChecked) -> item.isSelected = isChecked);
+                cb.setOnCheckedChangeListener((buttonView, isChecked) -> {
+                    if (isChecked && getCurrentYouTubePageUrl() != null && item.mediaType == 1) {
+                        // YouTube quality choices are mutually exclusive: one selected
+                        // rendition must keep its own paired audio track.
+                        synchronized (capturedList) {
+                            for (CapturedMedia other : capturedList) {
+                                if (other.mediaType == 1) other.isSelected = other == item;
+                            }
+                        }
+                        if (capturedMediaAdapter != null) capturedMediaAdapter.notifyDataSetChanged();
+                    } else {
+                        item.isSelected = isChecked;
+                    }
+                });
                 row.addView(cb);
 
                 LinearLayout infoLayout = new LinearLayout(BrowserActivity.this);
@@ -3715,7 +3728,22 @@ public class BrowserActivity extends Activity {
         // Always use NewPipe's verified video+audio pair for the current watch page;
         // never merge arbitrary checked rows from the same page.
         if (youtubePage != null) {
-            extractYouTubeForPage(youtubePage, true);
+            CapturedMedia selectedQuality = null;
+            synchronized (capturedList) {
+                for (CapturedMedia item : capturedList) {
+                    if (item.mediaType == 1 && item.isSelected
+                            && !isBlockedAdUrl(item.url)) {
+                        selectedQuality = item;
+                        break;
+                    }
+                }
+            }
+            if (selectedQuality != null) {
+                castToTv(selectedQuality.url, selectedQuality.pairedAudioUrl,
+                        selectedQuality.requestHeaders);
+            } else {
+                extractYouTubeForPage(youtubePage, true);
+            }
             return;
         }
         String videoTrackUrl = "";
