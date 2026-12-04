@@ -3281,12 +3281,59 @@ public class BrowserActivity extends Activity {
         );
     }
 
+    private boolean supportsFastSocialFallback(String pageUrl) {
+        if (pageUrl == null || pageUrl.trim().isEmpty()) return false;
+        try {
+            String host = Uri.parse(pageUrl).getHost();
+            if (host == null) return false;
+            host = host.toLowerCase(Locale.ROOT);
+            return host.equals("facebook.com") || host.endsWith(".facebook.com")
+                    || host.equals("fb.watch")
+                    || host.equals("instagram.com") || host.endsWith(".instagram.com")
+                    || host.equals("threads.net") || host.endsWith(".threads.net")
+                    || host.equals("threads.com") || host.endsWith(".threads.com")
+                    || host.equals("tiktok.com") || host.endsWith(".tiktok.com")
+                    || host.equals("x.com") || host.endsWith(".x.com")
+                    || host.equals("twitter.com") || host.endsWith(".twitter.com");
+        } catch (Exception ignored) { return false; }
+    }
+
+    private void extractSocialFallbackForCurrentPage(String pageUrl) {
+        final String pageSnapshot = pageUrl;
+        String cookies = CookieManager.getInstance().getCookie(pageSnapshot);
+        Toast.makeText(this, "جاري تجربة محرك الاستخراج الاحتياطي للمنصة...", Toast.LENGTH_SHORT).show();
+        FastMediaExtractor.extractDirectMedia(pageSnapshot, cookies,
+                new FastMediaExtractor.ExtractorCallback() {
+            @Override public void onSuccess(String mediaUrl, String platform) {
+                if (isFinishing() || !pageSnapshot.equals(activePageUrl)) return;
+                if (activePlaybackKey == null || activePlaybackKey.isEmpty()) {
+                    activePlaybackKey = "social-fallback:" + pageSnapshot;
+                }
+                addCapturedMedia(mediaUrl,
+                        lastDiscoveredTitle == null || lastDiscoveredTitle.trim().isEmpty()
+                                ? platform + " video" : lastDiscoveredTitle,
+                        "🎬 رابط مباشر احتياطي • " + platform,
+                        lastDiscoveredPoster, 1);
+                if (!capturedList.isEmpty()) showMediaListDialog();
+            }
+
+            @Override public void onError(String reason) {
+                if (isFinishing() || !pageSnapshot.equals(activePageUrl)) return;
+                Toast.makeText(BrowserActivity.this,
+                        "تعذر الاستخراج الاحتياطي: " + reason, Toast.LENGTH_LONG).show();
+            }
+        });
+    }
+
     private void showMediaListDialog() {
         if (capturedList.isEmpty()) {
             String youtubePage = getCurrentYouTubePageUrl();
             if (youtubePage != null) {
                 extractYouTubeForPage(youtubePage, false);
                 Toast.makeText(this, "جاري استخراج رابط الفيديو المباشر من YouTube...", Toast.LENGTH_SHORT).show();
+            } else if (supportsFastSocialFallback(activePageUrl)
+                    && !isTikTokLivePage(activePageUrl)) {
+                extractSocialFallbackForCurrentPage(activePageUrl);
             } else {
                 Toast.makeText(this, "لا توجد فيديوهات مكتشفة، شغل الفيديو أولاً ثم اضغط 🎯", Toast.LENGTH_SHORT).show();
             }
