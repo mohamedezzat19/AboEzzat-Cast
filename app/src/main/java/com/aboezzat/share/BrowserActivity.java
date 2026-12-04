@@ -3310,7 +3310,7 @@ public class BrowserActivity extends Activity {
         main.setPadding(20, 20, 20, 20);
 
         TextView header = new TextView(this);
-        header.setText("⌄  المسارات المكتشفة (" + capturedList.size() + ") - اضغط للعرض");
+        header.setText("⌃  المسارات المكتشفة (" + capturedList.size() + ") - اضغط للإخفاء");
         header.setTextColor(Color.WHITE);
         header.setTextSize(16);
         header.setGravity(Gravity.CENTER);
@@ -3413,7 +3413,9 @@ public class BrowserActivity extends Activity {
         };
         listView.setAdapter(capturedMediaAdapter);
 
-        listView.setVisibility(View.GONE);
+        // Show captured streams immediately; users should not need an extra tap
+        // to reveal the URLs and available tracks.
+        listView.setVisibility(View.VISIBLE);
         main.addView(listView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 650));
         header.setOnClickListener(v -> {
             boolean opening = listView.getVisibility() != View.VISIBLE;
