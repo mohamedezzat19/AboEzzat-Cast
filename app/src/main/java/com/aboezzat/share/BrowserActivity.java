@@ -3874,7 +3874,9 @@ public class BrowserActivity extends Activity {
                     String video = null, audio = null;
                     synchronized (capturedList) {
                         for (CapturedMedia item : capturedList) {
-                            if (item.mediaType == 1) {
+                            if (item.mediaType == 1 && video == null) {
+                                // Quality options are stored highest-first; use the best
+                                // available rendition as the default when casting directly.
                                 video = item.url;
                                 audio = item.pairedAudioUrl;
                             } else if (item.mediaType == 2 && audio == null) {
@@ -3890,8 +3892,9 @@ public class BrowserActivity extends Activity {
             if (pageUrl.equals(youtubeExtractionInProgressFor)) return;
             youtubeExtractionInProgressFor = pageUrl;
         }
-        YoutubeDirectExtractor.extract(pageUrl, new YoutubeDirectExtractor.Callback() {
-            @Override public void onSuccess(String videoUrl, String audioUrl, String title, String quality) {
+        YoutubeDirectExtractor.extractAvailableQualities(pageUrl,
+                new YoutubeDirectExtractor.QualityCallback() {
+            @Override public void onSuccess(List<YoutubeDirectExtractor.QualityOption> options) {
                 boolean shouldCast;
                 synchronized (BrowserActivity.this) {
                     // Ignore a slow result if the user has already opened another video.
@@ -3905,27 +3908,39 @@ public class BrowserActivity extends Activity {
                     if (shouldCast) youtubeCastPendingFor = "";
                     activePlaybackKey = "youtube:" + pageUrl;
                 }
+                if (options == null || options.isEmpty()) {
+                    onError("لم تتوفر جودات قابلة للتشغيل");
+                    return;
+                }
                 String poster = lastDiscoveredPoster;
                 clearCapturedMedia();
-                String safeTitle = title == null || title.trim().isEmpty() ? "YouTube video" : title.trim();
-                // One visible YouTube capture; the selected Arabic/original audio
-                // URL remains paired with the video for casting and muxed download.
-                addCapturedMedia(videoUrl, safeTitle,
-                        "🎬 رابط YouTube مباشر " + quality
-                                + (audioUrl != null && !audioUrl.trim().isEmpty()
-                                ? " • الصوت المفضل مرفق" : ""), poster, 1);
+                String safeTitle = options.get(0).title == null
+                        || options.get(0).title.trim().isEmpty()
+                        ? "YouTube video" : options.get(0).title.trim();
                 synchronized (capturedList) {
-                    for (CapturedMedia item : capturedList) {
-                        if (item.mediaType == 1 && videoUrl.equals(item.url)) {
-                            item.pairedAudioUrl = (audioUrl == null || audioUrl.trim().isEmpty())
-                                    ? null : audioUrl;
-                            break;
-                        }
+                    for (int i = 0; i < options.size(); i++) {
+                        YoutubeDirectExtractor.QualityOption option = options.get(i);
+                        if (!isValidCapturedHttpUrl(option.videoUrl)) continue;
+                        CapturedMedia media = new CapturedMedia(option.videoUrl, safeTitle,
+                                "🎬 YouTube " + option.quality, poster, 1);
+                        media.pairedAudioUrl = option.audioUrl;
+                        // Keep the highest available quality selected by default.
+                        media.isSelected = i == 0;
+                        capturedList.add(media);
+                        if (poster != null && !poster.isEmpty()) loadThumbnailAsync(media);
                     }
                 }
-                if (shouldCast) castToTv(videoUrl, audioUrl);
+                runOnUiThread(() -> {
+                    if (btnCast != null && !capturedList.isEmpty()) {
+                        btnCast.setVisibility(View.VISIBLE);
+                        btnCast.setText("📺 " + capturedList.size());
+                    }
+                });
+                YoutubeDirectExtractor.QualityOption preferred = options.get(0);
+                if (shouldCast) castToTv(preferred.videoUrl, preferred.audioUrl);
                 runOnUiThread(() -> Toast.makeText(BrowserActivity.this,
-                        "تم استخراج رابط YouTube المباشر " + quality, Toast.LENGTH_SHORT).show());
+                        "تم استخراج " + options.size() + " جودة متاحة من YouTube",
+                        Toast.LENGTH_SHORT).show());
             }
 
             @Override public void onError(String reason) {
