@@ -602,7 +602,7 @@ public class BrowserActivity extends Activity {
                                 .setPositiveButton("حفظ", (d, w) -> {
                                     String custom = input.getText().toString().trim();
                                     if (custom.length() < 20 || custom.length() > 1024
-                                            || custom.contains("\\r") || custom.contains("\\n")) {
+                                            || custom.contains("\r") || custom.contains("\n")) {
                                         Toast.makeText(this, "وكيل المستخدم غير صالح", Toast.LENGTH_SHORT).show();
                                         return;
                                     }
@@ -2273,7 +2273,7 @@ public class BrowserActivity extends Activity {
             // Ask its cookie store for the exact CDN host's cookies as a fallback.
             String cookie = CookieManager.getInstance().getCookie(mediaUrl);
             if (cookie != null && !cookie.isEmpty() && cookie.length() <= 8192
-                    && !cookie.contains("\\r") && !cookie.contains("\\n")) {
+                    && !cookie.contains("\r") && !cookie.contains("\n")) {
                 result.put("cookie", cookie);
             }
         } catch (Exception ignored) {}
@@ -3281,12 +3281,80 @@ public class BrowserActivity extends Activity {
         );
     }
 
+    private boolean supportsFastSocialFallback(String pageUrl) {
+        if (pageUrl == null || pageUrl.trim().isEmpty()) return false;
+        try {
+            String host = Uri.parse(pageUrl).getHost();
+            if (host == null) return false;
+            host = host.toLowerCase(Locale.ROOT);
+            return host.equals("facebook.com") || host.endsWith(".facebook.com")
+                    || host.equals("fb.watch")
+                    || host.equals("instagram.com") || host.endsWith(".instagram.com")
+                    || host.equals("threads.net") || host.endsWith(".threads.net")
+                    || host.equals("threads.com") || host.endsWith(".threads.com")
+                    || host.equals("tiktok.com") || host.endsWith(".tiktok.com")
+                    || host.equals("x.com") || host.endsWith(".x.com")
+                    || host.equals("twitter.com") || host.endsWith(".twitter.com");
+        } catch (Exception ignored) { return false; }
+    }
+
+    private void extractSocialFallbackForCurrentPage(String pageUrl) {
+        final String pageSnapshot = pageUrl;
+        String cookies = CookieManager.getInstance().getCookie(pageSnapshot);
+        Toast.makeText(this, "جاري تجربة محرك الاستخراج الاحتياطي للمنصة...", Toast.LENGTH_SHORT).show();
+        FastMediaExtractor.extractDirectMedia(pageSnapshot, cookies,
+                new FastMediaExtractor.ExtractorCallback() {
+            @Override public void onSuccess(String mediaUrl, String platform) {
+                if (isFinishing() || !pageSnapshot.equals(activePageUrl)) return;
+                if (activePlaybackKey == null || activePlaybackKey.isEmpty()) {
+                    activePlaybackKey = "social-fallback:" + pageSnapshot;
+                }
+                java.util.Map<String, String> requestHeaders = new java.util.LinkedHashMap<>();
+                WebView current = getCurrentWebView();
+                String userAgent = current == null ? "" : current.getSettings().getUserAgentString();
+                if (userAgent != null && !userAgent.trim().isEmpty()) {
+                    requestHeaders.put("user-agent", userAgent);
+                }
+                requestHeaders.put("referer", pageSnapshot);
+                requestHeaders.put("accept-language", "ar-EG,ar;q=0.9,en-US;q=0.8");
+                try {
+                    Uri pageUri = Uri.parse(pageSnapshot);
+                    if (pageUri.getScheme() != null && pageUri.getHost() != null) {
+                        requestHeaders.put("origin", pageUri.getScheme() + "://" + pageUri.getHost());
+                    }
+                } catch (Exception ignored) {}
+                if ("TikTok".equalsIgnoreCase(platform)) {
+                    String pageCookie = CookieManager.getInstance().getCookie(pageSnapshot);
+                    if (pageCookie != null && !pageCookie.isEmpty() && pageCookie.length() <= 8192
+                            && !pageCookie.contains("\r") && !pageCookie.contains("\n")) {
+                        requestHeaders.put("cookie", pageCookie);
+                    }
+                }
+                addCapturedMedia(mediaUrl,
+                        lastDiscoveredTitle == null || lastDiscoveredTitle.trim().isEmpty()
+                                ? platform + " video" : lastDiscoveredTitle,
+                        "🎬 رابط مباشر احتياطي • " + platform,
+                        lastDiscoveredPoster, 1, requestHeaders);
+                if (!capturedList.isEmpty()) showMediaListDialog();
+            }
+
+            @Override public void onError(String reason) {
+                if (isFinishing() || !pageSnapshot.equals(activePageUrl)) return;
+                Toast.makeText(BrowserActivity.this,
+                        "تعذر الاستخراج الاحتياطي: " + reason, Toast.LENGTH_LONG).show();
+            }
+        });
+    }
+
     private void showMediaListDialog() {
         if (capturedList.isEmpty()) {
             String youtubePage = getCurrentYouTubePageUrl();
             if (youtubePage != null) {
                 extractYouTubeForPage(youtubePage, false);
                 Toast.makeText(this, "جاري استخراج رابط الفيديو المباشر من YouTube...", Toast.LENGTH_SHORT).show();
+            } else if (supportsFastSocialFallback(activePageUrl)
+                    && !isTikTokLivePage(activePageUrl)) {
+                extractSocialFallbackForCurrentPage(activePageUrl);
             } else {
                 Toast.makeText(this, "لا توجد فيديوهات مكتشفة، شغل الفيديو أولاً ثم اضغط 🎯", Toast.LENGTH_SHORT).show();
             }
@@ -3343,7 +3411,20 @@ public class BrowserActivity extends Activity {
 
                 CheckBox cb = new CheckBox(BrowserActivity.this);
                 cb.setChecked(item.isSelected);
-                cb.setOnCheckedChangeListener((buttonView, isChecked) -> item.isSelected = isChecked);
+                cb.setOnCheckedChangeListener((buttonView, isChecked) -> {
+                    if (isChecked && getCurrentYouTubePageUrl() != null && item.mediaType == 1) {
+                        // YouTube quality choices are mutually exclusive: one selected
+                        // rendition must keep its own paired audio track.
+                        synchronized (capturedList) {
+                            for (CapturedMedia other : capturedList) {
+                                if (other.mediaType == 1) other.isSelected = other == item;
+                            }
+                        }
+                        if (capturedMediaAdapter != null) capturedMediaAdapter.notifyDataSetChanged();
+                    } else {
+                        item.isSelected = isChecked;
+                    }
+                });
                 row.addView(cb);
 
                 LinearLayout infoLayout = new LinearLayout(BrowserActivity.this);
@@ -3715,7 +3796,22 @@ public class BrowserActivity extends Activity {
         // Always use NewPipe's verified video+audio pair for the current watch page;
         // never merge arbitrary checked rows from the same page.
         if (youtubePage != null) {
-            extractYouTubeForPage(youtubePage, true);
+            CapturedMedia selectedQuality = null;
+            synchronized (capturedList) {
+                for (CapturedMedia item : capturedList) {
+                    if (item.mediaType == 1 && item.isSelected
+                            && !isBlockedAdUrl(item.url)) {
+                        selectedQuality = item;
+                        break;
+                    }
+                }
+            }
+            if (selectedQuality != null) {
+                castToTv(selectedQuality.url, selectedQuality.pairedAudioUrl,
+                        selectedQuality.requestHeaders);
+            } else {
+                extractYouTubeForPage(youtubePage, true);
+            }
             return;
         }
         String videoTrackUrl = "";
@@ -3874,7 +3970,9 @@ public class BrowserActivity extends Activity {
                     String video = null, audio = null;
                     synchronized (capturedList) {
                         for (CapturedMedia item : capturedList) {
-                            if (item.mediaType == 1) {
+                            if (item.mediaType == 1 && video == null) {
+                                // Quality options are stored highest-first; use the best
+                                // available rendition as the default when casting directly.
                                 video = item.url;
                                 audio = item.pairedAudioUrl;
                             } else if (item.mediaType == 2 && audio == null) {
@@ -3890,8 +3988,9 @@ public class BrowserActivity extends Activity {
             if (pageUrl.equals(youtubeExtractionInProgressFor)) return;
             youtubeExtractionInProgressFor = pageUrl;
         }
-        YoutubeDirectExtractor.extract(pageUrl, new YoutubeDirectExtractor.Callback() {
-            @Override public void onSuccess(String videoUrl, String audioUrl, String title, String quality) {
+        YoutubeDirectExtractor.extractAvailableQualities(pageUrl,
+                new YoutubeDirectExtractor.QualityCallback() {
+            @Override public void onSuccess(List<YoutubeDirectExtractor.QualityOption> options) {
                 boolean shouldCast;
                 synchronized (BrowserActivity.this) {
                     // Ignore a slow result if the user has already opened another video.
@@ -3905,27 +4004,39 @@ public class BrowserActivity extends Activity {
                     if (shouldCast) youtubeCastPendingFor = "";
                     activePlaybackKey = "youtube:" + pageUrl;
                 }
+                if (options == null || options.isEmpty()) {
+                    onError("لم تتوفر جودات قابلة للتشغيل");
+                    return;
+                }
                 String poster = lastDiscoveredPoster;
                 clearCapturedMedia();
-                String safeTitle = title == null || title.trim().isEmpty() ? "YouTube video" : title.trim();
-                // One visible YouTube capture; the selected Arabic/original audio
-                // URL remains paired with the video for casting and muxed download.
-                addCapturedMedia(videoUrl, safeTitle,
-                        "🎬 رابط YouTube مباشر " + quality
-                                + (audioUrl != null && !audioUrl.trim().isEmpty()
-                                ? " • الصوت المفضل مرفق" : ""), poster, 1);
+                String safeTitle = options.get(0).title == null
+                        || options.get(0).title.trim().isEmpty()
+                        ? "YouTube video" : options.get(0).title.trim();
                 synchronized (capturedList) {
-                    for (CapturedMedia item : capturedList) {
-                        if (item.mediaType == 1 && videoUrl.equals(item.url)) {
-                            item.pairedAudioUrl = (audioUrl == null || audioUrl.trim().isEmpty())
-                                    ? null : audioUrl;
-                            break;
-                        }
+                    for (int i = 0; i < options.size(); i++) {
+                        YoutubeDirectExtractor.QualityOption option = options.get(i);
+                        if (!isValidCapturedHttpUrl(option.videoUrl)) continue;
+                        CapturedMedia media = new CapturedMedia(option.videoUrl, safeTitle,
+                                "🎬 YouTube " + option.quality, poster, 1);
+                        media.pairedAudioUrl = option.audioUrl;
+                        // Keep the highest available quality selected by default.
+                        media.isSelected = i == 0;
+                        capturedList.add(media);
+                        if (poster != null && !poster.isEmpty()) loadThumbnailAsync(media);
                     }
                 }
-                if (shouldCast) castToTv(videoUrl, audioUrl);
+                runOnUiThread(() -> {
+                    if (btnCast != null && !capturedList.isEmpty()) {
+                        btnCast.setVisibility(View.VISIBLE);
+                        btnCast.setText("📺 " + capturedList.size());
+                    }
+                });
+                YoutubeDirectExtractor.QualityOption preferred = options.get(0);
+                if (shouldCast) castToTv(preferred.videoUrl, preferred.audioUrl);
                 runOnUiThread(() -> Toast.makeText(BrowserActivity.this,
-                        "تم استخراج رابط YouTube المباشر " + quality, Toast.LENGTH_SHORT).show());
+                        "تم استخراج " + options.size() + " جودة متاحة من YouTube",
+                        Toast.LENGTH_SHORT).show());
             }
 
             @Override public void onError(String reason) {

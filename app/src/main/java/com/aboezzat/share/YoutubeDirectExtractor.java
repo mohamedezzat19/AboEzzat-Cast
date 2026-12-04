@@ -198,6 +198,134 @@ public final class YoutubeDirectExtractor {
         });
     }
 
+    public static final class QualityOption {
+        public final String videoUrl;
+        public final String audioUrl;
+        public final String title;
+        public final String quality;
+
+        public QualityOption(String videoUrl, String audioUrl, String title, String quality) {
+            this.videoUrl = videoUrl;
+            this.audioUrl = audioUrl;
+            this.title = title;
+            this.quality = quality;
+        }
+    }
+
+    public interface QualityCallback {
+        void onSuccess(List<QualityOption> options);
+        void onError(String reason);
+    }
+
+    /**
+     * Return one playable option for every distinct YouTube resolution exposed by
+     * NewPipe. Video-only renditions are paired with the preferred audio track.
+     * The existing extract() API remains unchanged for callers that want one
+     * stable default rendition.
+     */
+    public static void extractAvailableQualities(String pageUrl, QualityCallback callback) {
+        if (callback == null) return;
+        WORKER.execute(() -> {
+            try {
+                String canonicalPageUrl = normalizeYouTubePageUrl(pageUrl);
+                if (canonicalPageUrl == null) {
+                    throw new IOException("رابط YouTube غير صالح أو ليس صفحة فيديو");
+                }
+                initialize();
+                StreamInfo info = StreamInfo.getInfo(canonicalPageUrl);
+                List<QualityOption> options = new ArrayList<>();
+
+                if (info.getStreamType() == StreamType.LIVE_STREAM) {
+                    String liveUrl = isHttp(info.getHlsUrl()) ? info.getHlsUrl() : info.getDashMpdUrl();
+                    if (!isHttp(liveUrl)) throw new IOException("تعذر استخراج رابط بث YouTube مباشر");
+                    options.add(new QualityOption(liveUrl, null, info.getName(), "بث مباشر تلقائي"));
+                } else {
+                    List<VideoStream> videoOnly = new ArrayList<>(info.getVideoOnlyStreams());
+                    videoOnly.removeIf(stream -> stream == null || !stream.isUrl()
+                            || !isHttp(stream.getContent()));
+                    List<AudioStream> audioStreams = new ArrayList<>(info.getAudioStreams());
+                    audioStreams.removeIf(stream -> stream == null || !stream.isUrl()
+                            || !isHttp(stream.getContent()));
+
+                    boolean separateAudio = !videoOnly.isEmpty() && !audioStreams.isEmpty();
+                    List<VideoStream> candidates;
+                    String audioUrl = null;
+                    if (separateAudio) {
+                        candidates = videoOnly;
+                        audioUrl = choosePreferredAudio(audioStreams).getContent();
+                    } else {
+                        candidates = new ArrayList<>(info.getVideoStreams());
+                        candidates.removeIf(stream -> stream == null || !stream.isUrl()
+                                || !isHttp(stream.getContent()));
+                    }
+
+                    List<VideoStream> selected = chooseDistinctStableQualities(candidates);
+                    for (VideoStream stream : selected) {
+                        String resolution = stream.getResolution();
+                        if (resolution == null || resolution.trim().isEmpty()) {
+                            int height = videoHeight(stream);
+                            resolution = height > 0 ? height + "p" : "جودة متاحة";
+                        }
+                        String label = resolution + (separateAudio
+                                ? " (الصوت المفضل مرفق)" : " (صوت وصورة)");
+                        options.add(new QualityOption(stream.getContent(), audioUrl,
+                                info.getName(), label));
+                    }
+
+                    if (options.isEmpty() && isHttp(info.getHlsUrl())) {
+                        options.add(new QualityOption(info.getHlsUrl(), null,
+                                info.getName(), "HLS تلقائي"));
+                    }
+                }
+
+                if (options.isEmpty()) throw new IOException("لم تتوفر جودات فيديو قابلة للتشغيل");
+                final List<QualityOption> result = options;
+                new android.os.Handler(android.os.Looper.getMainLooper()).post(
+                        () -> callback.onSuccess(result));
+            } catch (Throwable error) {
+                Log.e(TAG, "YouTube quality extraction failed", error);
+                String message = error.getMessage();
+                final String reason = message == null || message.trim().isEmpty()
+                        ? "تعذر استخراج جودات الفيديو" : message;
+                new android.os.Handler(android.os.Looper.getMainLooper()).post(
+                        () -> callback.onError(reason));
+            }
+        });
+    }
+
+    private static List<VideoStream> chooseDistinctStableQualities(List<VideoStream> streams) {
+        List<VideoStream> candidates = new ArrayList<>(streams);
+        if (candidates.isEmpty()) return candidates;
+        boolean hasAtOrBelowCeiling = false;
+        int lowestAboveCeiling = Integer.MAX_VALUE;
+        for (VideoStream stream : candidates) {
+            int height = videoHeight(stream);
+            if (height > 0 && height <= MAX_STABLE_HEIGHT) hasAtOrBelowCeiling = true;
+            else if (height > MAX_STABLE_HEIGHT && height < lowestAboveCeiling) {
+                lowestAboveCeiling = height;
+            }
+        }
+        if (hasAtOrBelowCeiling) {
+            candidates.removeIf(stream -> videoHeight(stream) > MAX_STABLE_HEIGHT);
+        } else if (lowestAboveCeiling != Integer.MAX_VALUE) {
+            final int fallbackHeight = lowestAboveCeiling;
+            candidates.removeIf(stream -> videoHeight(stream) != fallbackHeight);
+        }
+        candidates.sort(Comparator
+                .comparingInt(YoutubeDirectExtractor::videoHeight).reversed()
+                .thenComparing(Comparator.comparingInt(VideoStream::getBitrate).reversed())
+                .thenComparing(Comparator.comparingInt(VideoStream::getFps).reversed()));
+        List<VideoStream> result = new ArrayList<>();
+        List<Integer> seenHeights = new ArrayList<>();
+        for (VideoStream stream : candidates) {
+            int height = videoHeight(stream);
+            if (height > 0 && seenHeights.contains(height)) continue;
+            if (height > 0) seenHeights.add(height);
+            result.add(stream);
+        }
+        return result;
+    }
+
     /**
      * Prefer the highest available rendition at or below 1080p. If YouTube only
      * exposes resolutions above that ceiling, choose the lowest above-ceiling
