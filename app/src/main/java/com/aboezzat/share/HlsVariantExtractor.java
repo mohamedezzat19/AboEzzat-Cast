@@ -1,0 +1,123 @@
+package com.aboezzat.share;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URI;
+import java.net.URL;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/** Reads an HLS master playlist and returns its real, advertised video renditions. */
+public final class HlsVariantExtractor {
+    public static final class Variant {
+        public final String url;
+        public final String label;
+        public final int height;
+        Variant(String url, String label, int height) {
+            this.url = url;
+            this.label = label;
+            this.height = height;
+        }
+    }
+
+    private static final Pattern RESOLUTION =
+            Pattern.compile("(?i)RESOLUTION\\s*=\\s*\\d+x(\\d+)");
+    private static final Pattern BANDWIDTH =
+            Pattern.compile("(?i)BANDWIDTH\\s*=\\s*(\\d+)");
+    private HlsVariantExtractor() {}
+
+    public static List<Variant> extract(String manifestUrl, Map<String, String> headers) {
+        HttpURLConnection connection = null;
+        InputStream input = null;
+        try {
+            URI base = new URI(manifestUrl);
+            if (!isHttp(base) || base.getHost() == null || base.getUserInfo() != null) return Collections.emptyList();
+            connection = (HttpURLConnection) new URL(manifestUrl).openConnection();
+            connection.setInstanceFollowRedirects(false);
+            connection.setConnectTimeout(7000);
+            connection.setReadTimeout(7000);
+            connection.setRequestMethod("GET");
+            connection.setRequestProperty("Accept", "application/vnd.apple.mpegurl,application/x-mpegURL,*/*");
+            if (headers != null) {
+                for (Map.Entry<String, String> entry : headers.entrySet()) {
+                    String key = entry.getKey();
+                    String value = entry.getValue();
+                    if (key == null || value == null || value.isEmpty() || value.length() > 8192
+                            || value.indexOf('\r') >= 0 || value.indexOf('\n') >= 0) continue;
+                    String lower = key.toLowerCase(Locale.ROOT);
+                    if ("user-agent".equals(lower) || "referer".equals(lower) || "origin".equals(lower)
+                            || "cookie".equals(lower) || "accept-language".equals(lower)
+                            || "accept".equals(lower)) {
+                        connection.setRequestProperty(key, value);
+                    }
+                }
+            }
+            int status = connection.getResponseCode();
+            if (status != HttpURLConnection.HTTP_OK) return Collections.emptyList();
+            String type = connection.getContentType();
+            if (type != null && !(type.toLowerCase(Locale.ROOT).contains("mpegurl")
+                    || type.toLowerCase(Locale.ROOT).contains("vnd.apple"))) return Collections.emptyList();
+            input = connection.getInputStream();
+            ByteArrayOutputStream output = new ByteArrayOutputStream();
+            byte[] buffer = new byte[8192];
+            int total = 0, read;
+            while ((read = input.read(buffer)) != -1) {
+                total += read;
+                if (total > 1024 * 1024) return Collections.emptyList();
+                output.write(buffer, 0, read);
+            }
+            String body = output.toString("UTF-8");
+            if (!body.startsWith("#EXTM3U") || !body.contains("#EXT-X-STREAM-INF")) return Collections.emptyList();
+
+            Map<String, Variant> unique = new LinkedHashMap<>();
+            String pendingInfo = null;
+            for (String raw : body.split("\\r?\\n")) {
+                String line = raw.trim();
+                if (line.startsWith("#EXT-X-STREAM-INF:")) {
+                    pendingInfo = line.substring("#EXT-X-STREAM-INF:".length());
+                    continue;
+                }
+                if (pendingInfo == null || line.isEmpty() || line.startsWith("#")) continue;
+                try {
+                    URI resolved = base.resolve(line);
+                    if (!isHttp(resolved) || resolved.getHost() == null || resolved.getUserInfo() != null) {
+                        pendingInfo = null;
+                        continue;
+                    }
+                    String variantUrl = resolved.toString();
+                    Matcher resolution = RESOLUTION.matcher(pendingInfo);
+                    int height = resolution.find() ? Integer.parseInt(resolution.group(1)) : 0;
+                    Matcher bandwidth = BANDWIDTH.matcher(pendingInfo);
+                    long bits = bandwidth.find() ? Long.parseLong(bandwidth.group(1)) : 0L;
+                    String label = height > 0 ? height + "p"
+                            : bits > 0 ? String.format(Locale.US, "%.1f Mbps", bits / 1000000.0)
+                            : "جودة HLS";
+                    if (!unique.containsKey(variantUrl)) unique.put(variantUrl, new Variant(variantUrl, label, height));
+                } catch (Exception ignored) {}
+                pendingInfo = null;
+                if (unique.size() >= 16) break;
+            }
+            List<Variant> result = new ArrayList<>(unique.values());
+            result.sort(Comparator.comparingInt((Variant v) -> v.height).reversed());
+            return result;
+        } catch (Exception ignored) {
+            return Collections.emptyList();
+        } finally {
+            try { if (input != null) input.close(); } catch (Exception ignored) {}
+            if (connection != null) connection.disconnect();
+        }
+    }
+
+    private static boolean isHttp(URI uri) {
+        String scheme = uri.getScheme();
+        return "http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme);
+    }
+}
