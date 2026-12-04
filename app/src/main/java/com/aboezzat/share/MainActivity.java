@@ -1589,53 +1589,165 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "بصمة شهادة الوسائط غير صالحة.", Toast.LENGTH_LONG).show();
             return;
         }
-        JSONArray queueItems = new JSONArray();
+
+        // Resolve every YouTube watch page on the Cast phone before sending the
+        // managed queue. The Receiver must receive playable googlevideo/HLS URLs,
+        // never a YouTube page that it would have to extract again.
+        resolveNamedPlaylistItems(savedItems, 0, new JSONArray(), phoneIp, mediaPin,
+                new NamedPlaylistResolveCallback() {
+                    @Override public void onResolved(JSONArray queueItems) {
+                        if (queueItems == null || queueItems.length() == 0) {
+                            Toast.makeText(MainActivity.this,
+                                    "القائمة لا تحتوي على ملفات صالحة للتشغيل.", Toast.LENGTH_LONG).show();
+                            return;
+                        }
+                        probeReceiversBeforeQueueSend(targets, queueItems);
+                    }
+
+                    @Override public void onError(int itemNumber, String reason) {
+                        Toast.makeText(MainActivity.this,
+                                "تعذر تجهيز فيديو YouTube رقم " + itemNumber + " من "
+                                        + savedItems.length() + ": " + reason
+                                        + "؛ لم يتم إرسال قائمة ناقصة.",
+                                Toast.LENGTH_LONG).show();
+                    }
+                });
+    }
+
+    private interface NamedPlaylistResolveCallback {
+        void onResolved(JSONArray queueItems);
+        void onError(int itemNumber, String reason);
+    }
+
+    private boolean isYouTubePlaylistPage(String value) {
         try {
-            for (int i = 0; i < savedItems.length(); i++) {
-                JSONObject saved = savedItems.optJSONObject(i);
-                if (saved == null) continue;
-                String remoteUrl = saved.optString("url", "");
-                if (!remoteUrl.isEmpty()) {
-                    Uri parsed = Uri.parse(remoteUrl);
-                    String scheme = parsed.getScheme();
-                    if (parsed.getHost() == null
-                            || !("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme))) continue;
-                    JSONObject entry = new JSONObject();
-                    entry.put("url", remoteUrl);
-                    entry.put("sourceUrl", saved.optString("sourceUrl", remoteUrl));
-                    entry.put("headers", saved.optJSONObject("headers") == null
-                            ? new JSONObject() : saved.optJSONObject("headers"));
-                    queueItems.put(entry);
-                    continue;
-                }
-                Uri uri = Uri.parse(saved.optString("uri", ""));
-                if (uri == null || !"content".equalsIgnoreCase(uri.getScheme())) continue;
-                String mime = saved.optString("mime", getContentResolver().getType(uri));
-                if (mime == null || !(mime.startsWith("image/") || mime.startsWith("video/")
-                        || mime.startsWith("audio/"))) continue;
-                CastKeepAliveService.setSelectedMediaUri(this, uri);
-                String token = CastKeepAliveService.getMediaAccessToken();
-                if (token == null || !token.matches("[A-Za-z0-9_-]{43}")) {
-                    throw new IOException("Unable to register local media item");
-                }
-                String mediaUrl = "https://" + phoneIp + ":8088"
-                        + getLocalMediaRoutePath(uri, mime) + "?token=" + token;
-                JSONObject entry = new JSONObject();
-                entry.put("url", mediaUrl);
-                entry.put("mediaPin", mediaPin);
-                entry.put("headers", new JSONObject());
-                queueItems.put(entry);
+            Uri uri = Uri.parse(value == null ? "" : value.trim());
+            String host = uri.getHost();
+            if (host == null) return false;
+            host = host.toLowerCase(java.util.Locale.ROOT);
+            return host.equals("youtu.be") || host.endsWith(".youtu.be")
+                    || host.equals("youtube.com") || host.endsWith(".youtube.com")
+                    || host.equals("youtube-nocookie.com") || host.endsWith(".youtube-nocookie.com");
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private void resolveNamedPlaylistItems(JSONArray savedItems, int index, JSONArray queueItems,
+                                           String phoneIp, String mediaPin,
+                                           NamedPlaylistResolveCallback callback) {
+        if (index >= savedItems.length()) {
+            callback.onResolved(queueItems);
+            return;
+        }
+        JSONObject saved = savedItems.optJSONObject(index);
+        if (saved == null) {
+            resolveNamedPlaylistItems(savedItems, index + 1, queueItems, phoneIp, mediaPin, callback);
+            return;
+        }
+
+        String remoteUrl = saved.optString("url", "").trim();
+        if (!remoteUrl.isEmpty()) {
+            Uri parsed = Uri.parse(remoteUrl);
+            String scheme = parsed.getScheme();
+            if (parsed.getHost() == null
+                    || !("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme))) {
+                resolveNamedPlaylistItems(savedItems, index + 1, queueItems, phoneIp, mediaPin, callback);
+                return;
             }
+
+            if (isYouTubePlaylistPage(remoteUrl)) {
+                final int itemNumber = index + 1;
+                YoutubeDirectExtractor.extract(remoteUrl, new YoutubeDirectExtractor.Callback() {
+                    @Override public void onSuccess(String videoUrl, String audioUrl,
+                                                    String title, String quality) {
+                        if (videoUrl == null || videoUrl.trim().isEmpty()
+                                || !videoUrl.startsWith("http")) {
+                            callback.onError(itemNumber, "المستخرج لم يرجع رابط فيديو مباشر صالحًا");
+                            return;
+                        }
+                        try {
+                            JSONObject entry = new JSONObject();
+                            entry.put("url", videoUrl);
+                            if (audioUrl != null && !audioUrl.trim().isEmpty()
+                                    && audioUrl.startsWith("http")) {
+                                entry.put("audio", audioUrl);
+                            }
+                            entry.put("sourceUrl", remoteUrl);
+                            JSONObject headers = new JSONObject();
+                            String userAgent = YoutubeDirectExtractor.getStreamUserAgent();
+                            if (userAgent != null && !userAgent.trim().isEmpty()) {
+                                headers.put("user-agent", userAgent);
+                            }
+                            headers.put("referer", "https://www.youtube.com/");
+                            headers.put("origin", "https://www.youtube.com");
+                            headers.put("accept-language", "ar-EG,ar;q=0.9,en-US;q=0.8");
+                            entry.put("headers", headers);
+                            entry.put("name", title == null || title.trim().isEmpty()
+                                    ? saved.optString("name", "YouTube video") : title.trim());
+                            queueItems.put(entry);
+                            Log.i("AboEzzatCast", "Resolved playlist YouTube item "
+                                    + itemNumber + " of " + savedItems.length()
+                                    + " quality=" + quality);
+                            resolveNamedPlaylistItems(savedItems, index + 1, queueItems,
+                                    phoneIp, mediaPin, callback);
+                        } catch (Exception error) {
+                            callback.onError(itemNumber, "تعذر تجهيز بيانات الفيديو المستخرج");
+                        }
+                    }
+
+                    @Override public void onError(String reason) {
+                        callback.onError(itemNumber, reason == null || reason.trim().isEmpty()
+                                ? "فشل استخراج رابط الفيديو المباشر" : reason);
+                    }
+                });
+                return;
+            }
+
+            try {
+                JSONObject entry = new JSONObject();
+                entry.put("url", remoteUrl);
+                entry.put("sourceUrl", saved.optString("sourceUrl", remoteUrl));
+                entry.put("headers", saved.optJSONObject("headers") == null
+                        ? new JSONObject() : saved.optJSONObject("headers"));
+                queueItems.put(entry);
+            } catch (Exception error) {
+                callback.onError(index + 1, "تعذر تجهيز رابط الإنترنت");
+                return;
+            }
+            resolveNamedPlaylistItems(savedItems, index + 1, queueItems, phoneIp, mediaPin, callback);
+            return;
+        }
+
+        Uri uri = Uri.parse(saved.optString("uri", ""));
+        if (uri == null || !"content".equalsIgnoreCase(uri.getScheme())) {
+            resolveNamedPlaylistItems(savedItems, index + 1, queueItems, phoneIp, mediaPin, callback);
+            return;
+        }
+        String mime = saved.optString("mime", getContentResolver().getType(uri));
+        if (mime == null || !(mime.startsWith("image/") || mime.startsWith("video/")
+                || mime.startsWith("audio/"))) {
+            resolveNamedPlaylistItems(savedItems, index + 1, queueItems, phoneIp, mediaPin, callback);
+            return;
+        }
+        try {
+            CastKeepAliveService.setSelectedMediaUri(this, uri);
+            String token = CastKeepAliveService.getMediaAccessToken();
+            if (token == null || !token.matches("[A-Za-z0-9_-]{43}")) {
+                throw new IOException("Unable to register local media item");
+            }
+            String mediaUrl = "https://" + phoneIp + ":8088"
+                    + getLocalMediaRoutePath(uri, mime) + "?token=" + token;
+            JSONObject entry = new JSONObject();
+            entry.put("url", mediaUrl);
+            entry.put("mediaPin", mediaPin);
+            entry.put("headers", new JSONObject());
+            queueItems.put(entry);
         } catch (Exception error) {
-            Toast.makeText(this, "تعذر تجهيز أحد ملفات القائمة: " + error.getClass().getSimpleName(),
-                    Toast.LENGTH_LONG).show();
+            callback.onError(index + 1, "تعذر تجهيز ملف محلي من القائمة");
             return;
         }
-        if (queueItems.length() == 0) {
-            Toast.makeText(this, "القائمة لا تحتوي على ملفات صور أو فيديو أو صوت صالحة.", Toast.LENGTH_LONG).show();
-            return;
-        }
-        probeReceiversBeforeQueueSend(targets, queueItems);
+        resolveNamedPlaylistItems(savedItems, index + 1, queueItems, phoneIp, mediaPin, callback);
     }
 
     private void probeReceiversBeforeQueueSend(List<String> targets, JSONArray queueItems) {
