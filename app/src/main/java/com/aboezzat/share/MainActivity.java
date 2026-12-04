@@ -2093,7 +2093,7 @@ public class MainActivity extends Activity {
                 if (pageTitle.isEmpty()) pageTitle = extractPlaylistMeta(html, "twitter:title");
                 if (pageTitle.isEmpty()) {
                     java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("(?is)<title[^>]*>(.*?)</title>").matcher(html);
-                    if (matcher.find()) pageTitle = android.text.Html.fromHtml(matcher.group(1), android.text.Html.FROM_HTML_MODE_LEGACY).toString().trim();
+                    if (matcher.find()) pageTitle = android.text.Html.fromHtml(matcher.group(1)).toString().trim();
                 }
                 String image = extractPlaylistMeta(html, "og:image");
                 if (image.isEmpty()) image = extractPlaylistMeta(html, "twitter:image");
@@ -2122,7 +2122,7 @@ public class MainActivity extends Activity {
             java.util.regex.Matcher property = java.util.regex.Pattern.compile("(?is)(?:property|name)\\s*=\\s*['\\\"]" + java.util.regex.Pattern.quote(key) + "['\\\"]").matcher(tag);
             if (!property.find()) continue;
             java.util.regex.Matcher content = java.util.regex.Pattern.compile("(?is)content\\s*=\\s*(['\\\"])(.*?)\\1").matcher(tag);
-            if (content.find()) return android.text.Html.fromHtml(content.group(2), android.text.Html.FROM_HTML_MODE_LEGACY).toString().trim();
+            if (content.find()) return android.text.Html.fromHtml(content.group(2)).toString().trim();
         }
         return "";
     }
