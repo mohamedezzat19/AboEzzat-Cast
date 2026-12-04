@@ -2073,37 +2073,73 @@ public class MainActivity extends Activity {
         titleView.setTag(Boolean.TRUE);
         new Thread(() -> {
             java.net.HttpURLConnection connection = null;
+            String pageTitle = "";
+            String image = "";
             try {
                 java.net.URL page = new java.net.URL(pageUrl);
-                connection = (java.net.HttpURLConnection) page.openConnection();
-                connection.setConnectTimeout(7000);
-                connection.setReadTimeout(7000);
-                connection.setInstanceFollowRedirects(true);
-                connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36");
-                connection.setRequestProperty("Accept", "text/html,application/xhtml+xml");
-                java.io.InputStream input = connection.getInputStream();
-                java.io.ByteArrayOutputStream output = new java.io.ByteArrayOutputStream();
-                byte[] buffer = new byte[8192]; int count, total = 0;
-                while ((count = input.read(buffer)) != -1 && total < 512 * 1024) {
-                    output.write(buffer, 0, count); total += count;
+                String host = page.getHost() == null ? "" : page.getHost().toLowerCase(java.util.Locale.ROOT);
+                boolean youtube = host.equals("youtu.be") || host.equals("youtube.com")
+                        || host.endsWith(".youtube.com") || host.equals("youtube-nocookie.com")
+                        || host.endsWith(".youtube-nocookie.com");
+                // YouTube may return a generic mobile/consent HTML shell. oEmbed
+                // provides the actual video title and thumbnail for a watch URL.
+                if (youtube) {
+                    java.net.URL oembed = new java.net.URL("https://www.youtube.com/oembed?url="
+                            + java.net.URLEncoder.encode(pageUrl, "UTF-8") + "&format=json");
+                    connection = (java.net.HttpURLConnection) oembed.openConnection();
+                    connection.setConnectTimeout(9000);
+                    connection.setReadTimeout(9000);
+                    connection.setInstanceFollowRedirects(true);
+                    connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36");
+                    if (connection.getResponseCode() == 200) {
+                        java.io.InputStream input = connection.getInputStream();
+                        java.io.ByteArrayOutputStream output = new java.io.ByteArrayOutputStream();
+                        byte[] buffer = new byte[4096]; int count, total = 0;
+                        while ((count = input.read(buffer)) != -1 && total < 128 * 1024) {
+                            output.write(buffer, 0, count); total += count;
+                        }
+                        input.close();
+                        JSONObject metadata = new JSONObject(output.toString("UTF-8"));
+                        pageTitle = metadata.optString("title", "");
+                        image = metadata.optString("thumbnail_url", "");
+                    }
+                    connection.disconnect();
+                    connection = null;
                 }
-                input.close();
-                String html = output.toString("UTF-8");
-                String pageTitle = extractPlaylistMeta(html, "og:title");
-                if (pageTitle.isEmpty()) pageTitle = extractPlaylistMeta(html, "twitter:title");
-                if (pageTitle.isEmpty()) {
-                    java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("(?is)<title[^>]*>(.*?)</title>").matcher(html);
-                    if (matcher.find()) pageTitle = android.text.Html.fromHtml(matcher.group(1)).toString().trim();
+                // Retain Open Graph/Twitter scraping for other sites and as fallback.
+                if (pageTitle.isEmpty() || image.isEmpty()) {
+                    connection = (java.net.HttpURLConnection) page.openConnection();
+                    connection.setConnectTimeout(7000);
+                    connection.setReadTimeout(7000);
+                    connection.setInstanceFollowRedirects(true);
+                    connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36");
+                    connection.setRequestProperty("Accept", "text/html,application/xhtml+xml");
+                    if (connection.getResponseCode() == 200) {
+                        java.io.InputStream input = connection.getInputStream();
+                        java.io.ByteArrayOutputStream output = new java.io.ByteArrayOutputStream();
+                        byte[] buffer = new byte[8192]; int count, total = 0;
+                        while ((count = input.read(buffer)) != -1 && total < 512 * 1024) {
+                            output.write(buffer, 0, count); total += count;
+                        }
+                        input.close();
+                        String html = output.toString("UTF-8");
+                        if (pageTitle.isEmpty()) pageTitle = extractPlaylistMeta(html, "og:title");
+                        if (pageTitle.isEmpty()) pageTitle = extractPlaylistMeta(html, "twitter:title");
+                        if (pageTitle.isEmpty()) {
+                            java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("(?is)<title[^>]*>(.*?)</title>").matcher(html);
+                            if (matcher.find()) pageTitle = android.text.Html.fromHtml(matcher.group(1)).toString().trim();
+                        }
+                        if (image.isEmpty()) image = extractPlaylistMeta(html, "og:image");
+                        if (image.isEmpty()) image = extractPlaylistMeta(html, "twitter:image");
+                        if (!image.isEmpty()) image = new java.net.URL(page, image).toString();
+                    }
                 }
-                String image = extractPlaylistMeta(html, "og:image");
-                if (image.isEmpty()) image = extractPlaylistMeta(html, "twitter:image");
-                if (!image.isEmpty()) image = new java.net.URL(page, image).toString();
                 final String resolvedTitle = pageTitle;
                 final String resolvedImage = image;
                 runOnUiThread(() -> {
                     if (!resolvedTitle.isEmpty()) titleView.setText((originalIndex + 1) + ". " + resolvedTitle);
-                    if (!resolvedImage.isEmpty()) {
-                        loadNamedPlaylistThumbnail(resolvedImage, thumbnailView);
+                    if (!resolvedImage.isEmpty()) loadNamedPlaylistThumbnail(resolvedImage, thumbnailView);
+                    if (!resolvedTitle.isEmpty() || !resolvedImage.isEmpty()) {
                         persistNamedPlaylistPreview(playlistName, pageUrl, resolvedTitle, resolvedImage);
                     }
                 });
