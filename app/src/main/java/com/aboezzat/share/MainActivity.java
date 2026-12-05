@@ -3914,6 +3914,10 @@ private void showManualIpDialog() {
         // Probe every selected receiver first, then ask once for the whole group.
         // A timeout is not proof of active playback, so that receiver remains eligible.
         Runnable playBatch = () -> {
+            // Once a remote URL is dispatched, the receiver owns playback navigation.
+            localMediaQueueActive = false;
+            isSlideshowRunning = false;
+            slideHandler.removeCallbacks(slideRunnable);
             if (isLikelyVideoClipboardUrl(mediaUrl)) {
                 sendSingleUrlQueueBatch(targets, mediaUrl, "replace", finishWhenDone);
             } else {
