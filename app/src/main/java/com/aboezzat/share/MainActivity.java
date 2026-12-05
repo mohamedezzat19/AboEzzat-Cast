@@ -1920,6 +1920,7 @@ public class MainActivity extends Activity {
         LinearLayout rows = new LinearLayout(this);
         rows.setOrientation(LinearLayout.VERTICAL);
         scroll.addView(rows);
+        final AlertDialog[] playlistDialogRef = new AlertDialog[1];
         for (int i = 0; i < playlistItems.length(); i++) {
             JSONObject item = playlistItems.optJSONObject(i);
             if (item == null) continue;
@@ -2009,7 +2010,8 @@ public class MainActivity extends Activity {
                         return true;
                     case android.view.DragEvent.ACTION_DROP:
                         Object state = event.getLocalState();
-                        if (state instanceof Integer) {
+                        if (state instanceof Integer && ((Integer) state) != index) {
+                            if (playlistDialogRef[0] != null) playlistDialogRef[0].dismiss();
                             moveNamedPlaylistItemToPosition(name, (Integer) state, index);
                         }
                         dragView.setAlpha(1f);
@@ -2040,7 +2042,7 @@ public class MainActivity extends Activity {
         // Give the dialog content a real measured height; a zero-height weighted
         // ScrollView inside a wrap-content dialog can collapse the playlist rows.
         panel.addView(createCollapsibleItemsPanel("عرض عناصر القائمة", playlistItems.length(), scroll, 360), new LinearLayout.LayoutParams(-1, -2));
-        new AlertDialog.Builder(this, R.style.ModernDialogTheme).setTitle(name + " (" + playlistItems.length() + ")")
+        playlistDialogRef[0] = new AlertDialog.Builder(this, R.style.ModernDialogTheme).setTitle(name + " (" + playlistItems.length() + ")")
                 .setView(panel)
                 .setPositiveButton("إضافة وسائط", (d,w) -> openNamedPlaylistPicker(name))
                 .setNeutralButton("مسح القائمة", (d,w) -> new AlertDialog.Builder(this, R.style.ModernDialogTheme)
