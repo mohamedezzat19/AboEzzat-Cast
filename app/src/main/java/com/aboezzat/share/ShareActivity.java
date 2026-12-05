@@ -299,6 +299,20 @@ public class ShareActivity extends Activity {
         targetTvIp = prefs.getString("tv_ip", "").trim();
 
         Uri parsedUrl = Uri.parse(url);
+
+        String sharedPath = parsedUrl.getPath() == null ? "" : parsedUrl.getPath().toLowerCase(Locale.ROOT);
+        if (sharedPath.endsWith(".m3u")) {
+            Intent importIntent = new Intent(this, MainActivity.class);
+            importIntent.putExtra("import_m3u_playlist_url", url);
+            importIntent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            try {
+                startActivity(importIntent);
+            } catch (Exception error) {
+                Toast.makeText(this, "تعذر فتح استيراد قائمة التشغيل", Toast.LENGTH_LONG).show();
+            }
+            finish();
+            return;
+        }
         String host = parsedUrl.getHost() == null ? "" : parsedUrl.getHost().toLowerCase(Locale.ROOT);
 
         if (host.equals("instagram.com") || host.endsWith(".instagram.com")) {
