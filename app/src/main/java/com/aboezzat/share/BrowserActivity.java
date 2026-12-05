@@ -1384,7 +1384,10 @@ public class BrowserActivity extends Activity {
                 boolean dramaLivePlayerActive = isDramaLivePage(requestPageUrl)
                         && activePlaybackKey.startsWith("dramalive-frame:")
                         && System.currentTimeMillis() - activePlayerFrameActivatedAtMs < 10 * 60 * 1000L;
-                if (!dedicatedSocialPage && view == activeWebView
+                // YouTube uses its dedicated NewPipe extractor below. Its resource
+                // requests include tracking, QoE, SABR and transient transport URLs;
+                // none of those belong in the user's playable-link list.
+                if (!dedicatedSocialPage && !isYouTubePageUrl(requestPageUrl) && view == activeWebView
                         && (!activePlaybackKey.isEmpty() || tikTokLiveNetworkCapture || tikTokVodDirectMedia)) {
                     if (tikTokLiveNetworkCapture && activePlaybackKey.isEmpty()
                             && isTikTokLiveStreamCandidate(reqUrl)) {
@@ -1790,7 +1793,7 @@ public class BrowserActivity extends Activity {
                 "if(key!==activeKey){activeKey=key;activeSince=performance.now()-((isThreadsHost||isInstagramHost)?4000:1800);if(!isYouTubeHost)seenResources={};window.AboEzzatBridge.onActiveVideoChanged(key,t,p);}else if(isTikTokLivePage){window.AboEzzatBridge.onActiveVideoChanged(key,t,p);}" +
                 "var src=v.currentSrc||v.src||'';if(!isInstagramHost&&/^https?:/i.test(src))window.AboEzzatBridge.onActiveVideoTrack(src,t,p);" +
                 "}" +
-                "function scanResources(v){try{var entries=performance.getEntriesByType('resource'),now=performance.now();" +
+                "function scanResources(v){try{if(isYouTubeHost)return;var entries=performance.getEntriesByType('resource'),now=performance.now();" +
                 "var videoTracks=[],bestAudio=null,audioTracks=[];" +
                 "var activeInstagramInfo=isInstagramHost?instagramInfo(v.currentSrc||v.src||''):null;" +
                 "for(var i=0;i<entries.length;i++){var e=entries[i],u=e.name||'',l=u.toLowerCase();if(!/^https?:/i.test(u))continue;" +
@@ -2102,6 +2105,7 @@ public class BrowserActivity extends Activity {
 
         @JavascriptInterface
         public void onActiveVideoTrack(String mediaUrl, String title, String posterUrl) {
+            if (getCurrentYouTubePageUrl() != null) return;
             if (activePlaybackKey.isEmpty()
                     || mediaUrl == null || !mediaUrl.startsWith("http") || isBlockedAdUrl(mediaUrl)) return;
             String clean = mediaUrl.replaceAll("&bytestart=\\d+", "")
@@ -2121,6 +2125,7 @@ public class BrowserActivity extends Activity {
 
         @JavascriptInterface
         public void onCapturedVideoTrack(String mediaUrl, String title, String posterUrl) {
+            if (getCurrentYouTubePageUrl() != null) return;
             if (activePlaybackKey.isEmpty()
                     || mediaUrl == null || !mediaUrl.startsWith("http") || isBlockedAdUrl(mediaUrl)) return;
             String lower = mediaUrl.toLowerCase(Locale.ROOT);
@@ -2135,6 +2140,7 @@ public class BrowserActivity extends Activity {
 
         @JavascriptInterface
         public void onCapturedCandidateTrack(String mediaUrl, String title, String posterUrl) {
+            if (getCurrentYouTubePageUrl() != null) return;
             if (activePlaybackKey.isEmpty()
                     || mediaUrl == null || !mediaUrl.startsWith("http") || isBlockedAdUrl(mediaUrl)) return;
             probeAndAddMp4(mediaUrl, title, posterUrl);
@@ -2142,6 +2148,7 @@ public class BrowserActivity extends Activity {
 
         @JavascriptInterface
         public void onCapturedUnknownVideoTrack(String mediaUrl, String title, String posterUrl) {
+            if (getCurrentYouTubePageUrl() != null) return;
             if (activePlaybackKey.isEmpty()
                     || mediaUrl == null || !mediaUrl.startsWith("http") || isBlockedAdUrl(mediaUrl)) return;
             probeUnknownVideoByContentType(mediaUrl, title, posterUrl);
@@ -2149,6 +2156,7 @@ public class BrowserActivity extends Activity {
 
         @JavascriptInterface
         public void onCapturedAudioTrack(String mediaUrl, String title, String posterUrl) {
+            if (getCurrentYouTubePageUrl() != null) return;
             if (activePlaybackKey.isEmpty() || mediaUrl == null || !mediaUrl.startsWith("http")) return;
             String lower = mediaUrl.toLowerCase(Locale.ROOT);
             if (isBlockedAdUrl(mediaUrl)
@@ -2161,6 +2169,7 @@ public class BrowserActivity extends Activity {
 
         @JavascriptInterface
         public void onVideoPlayingWithPoster(String mediaUrl, String title, String posterUrl) {
+            if (getCurrentYouTubePageUrl() != null) return;
             if (activePlaybackKey.isEmpty() || mediaUrl == null || mediaUrl.isEmpty()
                     || !mediaUrl.startsWith("http")) return;
             String cleanMedia = mediaUrl.replaceAll("&bytestart=\\d+", "")
@@ -2376,6 +2385,9 @@ public class BrowserActivity extends Activity {
     private synchronized void addCapturedMedia(String url, String title, String format, String posterUrl,
                                                int mediaType, java.util.Map<String, String> requestHeaders) {
         if (!isValidCapturedHttpUrl(url) || isBlockedAdUrl(url)) return;
+        // YouTube entries are inserted only by extractYouTubeForPage() after
+        // NewPipe returns verified playable quality options or the LIVE HLS master.
+        if (getCurrentYouTubePageUrl() != null) return;
         if ((mediaType != 1 && mediaType != 2) || activePlaybackKey.isEmpty()) return;
         if (posterUrl != null && !posterUrl.isEmpty() && !isValidCapturedHttpUrl(posterUrl)) posterUrl = "";
         if (posterUrl != null && posterUrl.length() > 2048) posterUrl = posterUrl.substring(0, 2048);
