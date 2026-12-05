@@ -2296,8 +2296,14 @@ public class MainActivity extends Activity {
         if (clips != null) {
             for (int i = 0; i < clips.getItemCount(); i++) picked.add(clips.getItemAt(i).getUri());
         } else if (data.getData() != null) picked.add(data.getData());
+        int remaining = Math.max(0, 50 - items.length());
+        if (remaining == 0) {
+            Toast.makeText(this, "القائمة وصلت للحد الأقصى: 50 عنصرًا.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        int added = 0;
         for (Uri uri : picked) {
-            if (uri == null) continue;
+            if (uri == null || added >= remaining) continue;
             takePermissions(uri);
             String mime = getContentResolver().getType(uri);
             if (mime == null) mime = "application/octet-stream";
@@ -2308,11 +2314,14 @@ public class MainActivity extends Activity {
                 entry.put("name", getMediaDisplayName(uri, items.length()));
                 items.put(entry);
                 addRecentMedia(uri);
+                added++;
             } catch (Exception ignored) {}
         }
         putNamedPlaylistItems(all, name, items);
         saveNamedPlaylists(all);
-        Toast.makeText(this, "تمت إضافة " + picked.size() + " عنصر إلى " + name, Toast.LENGTH_SHORT).show();
+        String resultMessage = "تمت إضافة " + added + " عنصر إلى " + name;
+        if (added < picked.size()) resultMessage += " (الحد الأقصى 50 عنصرًا)";
+        Toast.makeText(this, resultMessage, Toast.LENGTH_SHORT).show();
         showNamedPlaylistDialog(name);
     }
 
