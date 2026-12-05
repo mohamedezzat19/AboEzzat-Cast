@@ -1639,121 +1639,134 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void resolveNamedPlaylistItems(JSONArray savedItems, int index, JSONArray queueItems,
+    /**
+     * Resolve a named playlist with at most two concurrent YouTube extractions.
+     * Results are stored by original index so completion order never changes queue order.
+     */
+    private void resolveNamedPlaylistItems(JSONArray savedItems, int ignoredIndex, JSONArray ignoredQueue,
                                            String phoneIp, String mediaPin,
                                            NamedPlaylistResolveCallback callback) {
-        if (index >= savedItems.length()) {
-            callback.onResolved(queueItems);
-            return;
-        }
-        JSONObject saved = savedItems.optJSONObject(index);
-        if (saved == null) {
-            resolveNamedPlaylistItems(savedItems, index + 1, queueItems, phoneIp, mediaPin, callback);
-            return;
-        }
-
-        String remoteUrl = saved.optString("url", "").trim();
-        if (!remoteUrl.isEmpty()) {
-            Uri parsed = Uri.parse(remoteUrl);
-            String scheme = parsed.getScheme();
-            if (parsed.getHost() == null
-                    || !("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme))) {
-                resolveNamedPlaylistItems(savedItems, index + 1, queueItems, phoneIp, mediaPin, callback);
+        final JSONObject[] resolved = new JSONObject[savedItems.length()];
+        final java.util.ArrayList<Integer> youtubeIndexes = new java.util.ArrayList<>();
+        for (int i = 0; i < savedItems.length(); i++) {
+            JSONObject saved = savedItems.optJSONObject(i);
+            if (saved == null) continue;
+            String remoteUrl = saved.optString("url", "").trim();
+            if (!remoteUrl.isEmpty()) {
+                Uri parsed = Uri.parse(remoteUrl);
+                String scheme = parsed.getScheme();
+                if (parsed.getHost() == null
+                        || !("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme))) continue;
+                if (isYouTubePlaylistPage(remoteUrl)) {
+                    youtubeIndexes.add(i);
+                    continue;
+                }
+                try {
+                    JSONObject entry = new JSONObject();
+                    entry.put("url", remoteUrl);
+                    entry.put("sourceUrl", saved.optString("sourceUrl", remoteUrl));
+                    entry.put("headers", saved.optJSONObject("headers") == null
+                            ? new JSONObject() : saved.optJSONObject("headers"));
+                    resolved[i] = entry;
+                } catch (Exception error) {
+                    callback.onError(i + 1, "تعذر تجهيز رابط الإنترنت");
+                    return;
+                }
+                continue;
+            }
+            Uri uri = Uri.parse(saved.optString("uri", ""));
+            if (uri == null || !"content".equalsIgnoreCase(uri.getScheme())) continue;
+            String mime = saved.optString("mime", getContentResolver().getType(uri));
+            if (mime == null || !(mime.startsWith("image/") || mime.startsWith("video/")
+                    || mime.startsWith("audio/"))) continue;
+            try {
+                CastKeepAliveService.setSelectedMediaUri(this, uri);
+                String token = CastKeepAliveService.getMediaAccessToken();
+                if (token == null || !token.matches("[A-Za-z0-9_-]{43}"))
+                    throw new IOException("Unable to register local media item");
+                String mediaUrl = "https://" + phoneIp + ":8088"
+                        + getLocalMediaRoutePath(uri, mime) + "?token=" + token;
+                JSONObject entry = new JSONObject();
+                entry.put("url", mediaUrl);
+                entry.put("mediaPin", mediaPin);
+                entry.put("headers", new JSONObject());
+                resolved[i] = entry;
+            } catch (Exception error) {
+                callback.onError(i + 1, "تعذر تجهيز ملف محلي من القائمة");
                 return;
             }
-
-            if (isYouTubePlaylistPage(remoteUrl)) {
-                final int itemNumber = index + 1;
+        }
+        if (youtubeIndexes.isEmpty()) {
+            JSONArray ordered = new JSONArray();
+            for (JSONObject entry : resolved) if (entry != null) ordered.put(entry);
+            callback.onResolved(ordered);
+            return;
+        }
+        final int[] next = {0}, inFlight = {0}, completed = {0};
+        final boolean[] failed = {false}, delivered = {false};
+        final Runnable[] pump = new Runnable[1];
+        pump[0] = () -> {
+            if (failed[0]) return;
+            while (inFlight[0] < 2 && next[0] < youtubeIndexes.size()) {
+                final int itemIndex = youtubeIndexes.get(next[0]++);
+                final JSONObject saved = savedItems.optJSONObject(itemIndex);
+                final String remoteUrl = saved.optString("url", "").trim();
+                inFlight[0]++;
                 YoutubeDirectExtractor.extract(remoteUrl, new YoutubeDirectExtractor.Callback() {
                     @Override public void onSuccess(String videoUrl, String audioUrl,
                                                     String title, String quality) {
-                        if (videoUrl == null || videoUrl.trim().isEmpty()
-                                || !videoUrl.startsWith("http")) {
-                            callback.onError(itemNumber, "المستخرج لم يرجع رابط فيديو مباشر صالحًا");
-                            return;
-                        }
+                        onSuccess(videoUrl, audioUrl, title, quality,
+                                YoutubeDirectExtractor.getStreamUserAgent());
+                    }
+                    @Override public void onSuccess(String videoUrl, String audioUrl,
+                                                    String title, String quality, String userAgent) {
+                        if (failed[0]) return;
                         try {
+                            if (videoUrl == null || videoUrl.trim().isEmpty() || !videoUrl.startsWith("http"))
+                                throw new IOException("المستخرج لم يرجع رابط فيديو مباشر صالحًا");
                             JSONObject entry = new JSONObject();
                             entry.put("url", videoUrl);
-                            if (audioUrl != null && !audioUrl.trim().isEmpty()
-                                    && audioUrl.startsWith("http")) {
+                            if (audioUrl != null && !audioUrl.trim().isEmpty() && audioUrl.startsWith("http"))
                                 entry.put("audio", audioUrl);
-                            }
                             entry.put("sourceUrl", remoteUrl);
                             JSONObject headers = new JSONObject();
-                            String userAgent = YoutubeDirectExtractor.getStreamUserAgent();
-                            if (userAgent != null && !userAgent.trim().isEmpty()) {
+                            if (userAgent != null && !userAgent.trim().isEmpty())
                                 headers.put("user-agent", userAgent);
-                            }
                             headers.put("referer", "https://www.youtube.com/");
                             headers.put("origin", "https://www.youtube.com");
                             headers.put("accept-language", "ar-EG,ar;q=0.9,en-US;q=0.8");
                             entry.put("headers", headers);
                             entry.put("name", title == null || title.trim().isEmpty()
                                     ? saved.optString("name", "YouTube video") : title.trim());
-                            queueItems.put(entry);
+                            resolved[itemIndex] = entry;
                             Log.i("AboEzzatCast", "Resolved playlist YouTube item "
-                                    + itemNumber + " of " + savedItems.length()
+                                    + (itemIndex + 1) + " of " + savedItems.length()
                                     + " quality=" + quality);
-                            resolveNamedPlaylistItems(savedItems, index + 1, queueItems,
-                                    phoneIp, mediaPin, callback);
+                            inFlight[0]--;
+                            completed[0]++;
+                            pump[0].run();
                         } catch (Exception error) {
-                            callback.onError(itemNumber, "تعذر تجهيز بيانات الفيديو المستخرج");
+                            failed[0] = true;
+                            callback.onError(itemIndex + 1, "تعذر تجهيز بيانات الفيديو المستخرج");
                         }
                     }
-
                     @Override public void onError(String reason) {
-                        callback.onError(itemNumber, reason == null || reason.trim().isEmpty()
+                        if (failed[0]) return;
+                        failed[0] = true;
+                        callback.onError(itemIndex + 1, reason == null || reason.trim().isEmpty()
                                 ? "فشل استخراج رابط الفيديو المباشر" : reason);
                     }
                 });
-                return;
             }
-
-            try {
-                JSONObject entry = new JSONObject();
-                entry.put("url", remoteUrl);
-                entry.put("sourceUrl", saved.optString("sourceUrl", remoteUrl));
-                entry.put("headers", saved.optJSONObject("headers") == null
-                        ? new JSONObject() : saved.optJSONObject("headers"));
-                queueItems.put(entry);
-            } catch (Exception error) {
-                callback.onError(index + 1, "تعذر تجهيز رابط الإنترنت");
-                return;
+            if (!failed[0] && !delivered[0] && completed[0] == youtubeIndexes.size()
+                    && inFlight[0] == 0) {
+                delivered[0] = true;
+                JSONArray ordered = new JSONArray();
+                for (JSONObject entry : resolved) if (entry != null) ordered.put(entry);
+                callback.onResolved(ordered);
             }
-            resolveNamedPlaylistItems(savedItems, index + 1, queueItems, phoneIp, mediaPin, callback);
-            return;
-        }
-
-        Uri uri = Uri.parse(saved.optString("uri", ""));
-        if (uri == null || !"content".equalsIgnoreCase(uri.getScheme())) {
-            resolveNamedPlaylistItems(savedItems, index + 1, queueItems, phoneIp, mediaPin, callback);
-            return;
-        }
-        String mime = saved.optString("mime", getContentResolver().getType(uri));
-        if (mime == null || !(mime.startsWith("image/") || mime.startsWith("video/")
-                || mime.startsWith("audio/"))) {
-            resolveNamedPlaylistItems(savedItems, index + 1, queueItems, phoneIp, mediaPin, callback);
-            return;
-        }
-        try {
-            CastKeepAliveService.setSelectedMediaUri(this, uri);
-            String token = CastKeepAliveService.getMediaAccessToken();
-            if (token == null || !token.matches("[A-Za-z0-9_-]{43}")) {
-                throw new IOException("Unable to register local media item");
-            }
-            String mediaUrl = "https://" + phoneIp + ":8088"
-                    + getLocalMediaRoutePath(uri, mime) + "?token=" + token;
-            JSONObject entry = new JSONObject();
-            entry.put("url", mediaUrl);
-            entry.put("mediaPin", mediaPin);
-            entry.put("headers", new JSONObject());
-            queueItems.put(entry);
-        } catch (Exception error) {
-            callback.onError(index + 1, "تعذر تجهيز ملف محلي من القائمة");
-            return;
-        }
-        resolveNamedPlaylistItems(savedItems, index + 1, queueItems, phoneIp, mediaPin, callback);
+        };
+        pump[0].run();
     }
 
     private void probeReceiversBeforeQueueSend(List<String> targets, JSONArray queueItems) {
