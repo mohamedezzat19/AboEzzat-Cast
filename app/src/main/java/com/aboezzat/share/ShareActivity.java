@@ -301,6 +301,20 @@ public class ShareActivity extends Activity {
         Uri parsedUrl = Uri.parse(url);
 
         String sharedPath = parsedUrl.getPath() == null ? "" : parsedUrl.getPath().toLowerCase(Locale.ROOT);
+
+        String sharedHost = parsedUrl.getHost() == null ? "" : parsedUrl.getHost().toLowerCase(Locale.ROOT);
+        boolean youtubeHost = sharedHost.equals("youtube.com") || sharedHost.endsWith(".youtube.com")
+                || sharedHost.equals("youtu.be") || sharedHost.equals("youtube-nocookie.com");
+        String sharedPlaylistId = parsedUrl.getQueryParameter("list");
+        if (youtubeHost && sharedPlaylistId != null && sharedPlaylistId.matches("[A-Za-z0-9_-]{5,128}")) {
+            Intent importIntent = new Intent(this, MainActivity.class);
+            importIntent.putExtra("import_youtube_playlist_url", url);
+            importIntent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            try { startActivity(importIntent); }
+            catch (Exception error) { Toast.makeText(this, "تعذر فتح استيراد قائمة YouTube", Toast.LENGTH_LONG).show(); }
+            finish();
+            return;
+        }
         if (sharedPath.endsWith(".m3u")) {
             Intent importIntent = new Intent(this, MainActivity.class);
             importIntent.putExtra("import_m3u_playlist_url", url);
