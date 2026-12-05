@@ -221,7 +221,6 @@ public class MainActivity extends Activity {
         setContentView(R.layout.activity_main);
 
         if (handleM3uImportIntent(getIntent())) return;
-        if (handleYouTubePlaylistImportIntent(getIntent())) return;
 
         // Silently check the Classic app's own release channel on launch.
         new AppUpdater(this).checkForUpdate(false);
@@ -235,6 +234,7 @@ public class MainActivity extends Activity {
         setupBottomNavigation();
         applyDarkMode(findViewById(R.id.drawer_layout), prefs.getBoolean("dark_mode", true));
         updateDarkModeMenuLabel(prefs.getBoolean("dark_mode", true));
+        if (handleYouTubePlaylistImportIntent(getIntent())) return;
         String pendingSendUrl = getIntent().getStringExtra("send_saved_url_to_tv");
         if (pendingSendUrl != null && !pendingSendUrl.trim().isEmpty()) {
             final String urlToSend = pendingSendUrl.trim();
