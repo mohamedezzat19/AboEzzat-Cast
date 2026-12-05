@@ -38,6 +38,10 @@ import java.util.concurrent.TimeUnit;
 public final class YoutubeDirectExtractor {
     public interface Callback {
         void onSuccess(String videoUrl, String audioUrl, String title, String quality);
+        default void onSuccess(String videoUrl, String audioUrl, String title, String quality,
+                               String userAgent) {
+            onSuccess(videoUrl, audioUrl, title, quality);
+        }
         void onError(String reason);
     }
 
@@ -48,7 +52,8 @@ public final class YoutubeDirectExtractor {
 
     /** Must match the fallback UA used by the extractor for googlevideo playback. */
     public static String getStreamUserAgent() {
-        return streamRequestUserAgent;
+        String current = extractionUserAgent.get();
+        return current == null || current.trim().isEmpty() ? streamRequestUserAgent : current;
     }
     // Do not serialize page extractions: a slow/stale video must not block the
     // newest YouTube page after the user navigates to another video.
@@ -60,6 +65,7 @@ public final class YoutubeDirectExtractor {
             .callTimeout(90, TimeUnit.SECONDS).build();
     private static volatile boolean initialized;
     private static volatile String streamRequestUserAgent = STREAM_USER_AGENT;
+    private static final ThreadLocal<String> extractionUserAgent = new ThreadLocal<>();
 
     private YoutubeDirectExtractor() {}
 
@@ -78,12 +84,14 @@ public final class YoutubeDirectExtractor {
                         if (!header.getValue().isEmpty() && header.getValue().get(0) != null
                                 && !header.getValue().get(0).trim().isEmpty()) {
                             streamRequestUserAgent = header.getValue().get(0).trim();
+                            extractionUserAgent.set(header.getValue().get(0).trim());
                         }
                     }
                     for (String value : header.getValue()) builder.addHeader(header.getKey(), value);
                 }
                 if (!hasUserAgent) {
                     streamRequestUserAgent = STREAM_USER_AGENT;
+                    extractionUserAgent.set(STREAM_USER_AGENT);
                     builder.header("User-Agent", STREAM_USER_AGENT);
                 }
                 String method = request.httpMethod();
@@ -185,8 +193,10 @@ public final class YoutubeDirectExtractor {
                 final String resultAudio = audioUrl;
                 final String title = info.getName();
                 final String selectedQuality = quality;
+                final String selectedUserAgent = getStreamUserAgent();
                 new android.os.Handler(android.os.Looper.getMainLooper()).post(
-                        () -> callback.onSuccess(resultVideo, resultAudio, title, selectedQuality));
+                        () -> callback.onSuccess(resultVideo, resultAudio, title, selectedQuality,
+                                selectedUserAgent));
             } catch (Throwable error) {
                 Log.e(TAG, "Sender-side YouTube extraction failed", error);
                 String message = error.getMessage();
