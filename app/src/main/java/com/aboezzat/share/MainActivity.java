@@ -1959,6 +1959,15 @@ public class MainActivity extends Activity {
             textColumn.addView(subtitle);
             row.addView(textColumn, new LinearLayout.LayoutParams(0, -2, 1f));
 
+            TextView dragHandle = new TextView(this);
+            dragHandle.setText("⠿");
+            dragHandle.setTextColor(0xFF9FB2CC);
+            dragHandle.setTextSize(22);
+            dragHandle.setGravity(Gravity.CENTER);
+            dragHandle.setContentDescription("اسحب لإعادة ترتيب العنصر");
+            dragHandle.setPadding(dp(10), dp(8), dp(10), dp(8));
+            row.addView(dragHandle);
+
             TextView more = new TextView(this);
             more.setText("⋮");
             more.setTextColor(0xFF80DEEA);
@@ -1981,6 +1990,37 @@ public class MainActivity extends Activity {
             row.setOnClickListener(v -> playItem.run());
             row.setOnLongClickListener(v -> { showActions.run(); return true; });
             more.setOnClickListener(v -> showActions.run());
+            dragHandle.setOnLongClickListener(v -> {
+                android.content.ClipData dragData = android.content.ClipData.newPlainText(
+                        "named-playlist-index", String.valueOf(index));
+                View.DragShadowBuilder shadow = new View.DragShadowBuilder(row);
+                v.startDrag(dragData, shadow, Integer.valueOf(index), 0);
+                return true;
+            });
+            row.setOnDragListener((dragView, event) -> {
+                switch (event.getAction()) {
+                    case android.view.DragEvent.ACTION_DRAG_STARTED:
+                        return event.getLocalState() instanceof Integer;
+                    case android.view.DragEvent.ACTION_DRAG_ENTERED:
+                        dragView.setAlpha(0.65f);
+                        return true;
+                    case android.view.DragEvent.ACTION_DRAG_EXITED:
+                        dragView.setAlpha(1f);
+                        return true;
+                    case android.view.DragEvent.ACTION_DROP:
+                        Object state = event.getLocalState();
+                        if (state instanceof Integer) {
+                            moveNamedPlaylistItemToPosition(name, (Integer) state, index);
+                        }
+                        dragView.setAlpha(1f);
+                        return true;
+                    case android.view.DragEvent.ACTION_DRAG_ENDED:
+                        dragView.setAlpha(1f);
+                        return true;
+                    default:
+                        return true;
+                }
+            });
 
             if (!savedUrl.isEmpty()) {
                 String savedThumb = item.optString("thumbnail", "");
@@ -2013,21 +2053,19 @@ public class MainActivity extends Activity {
     }
 
     private void showNamedPlaylistItemActions(String name, int index, JSONObject item, Runnable playItem) {
-        String[] actions = {"تشغيل الآن", "نقل لأعلى", "نقل لأسفل", "نسخ الرابط", "حذف"};
+        String[] actions = {"تشغيل الآن", "نسخ الرابط", "حذف"};
         new AlertDialog.Builder(this, R.style.ModernDialogTheme)
                 .setTitle(item.optString("name", "إجراءات العنصر"))
                 .setItems(actions, (dialog, which) -> {
                     if (which == 0) playItem.run();
-                    else if (which == 1) moveNamedPlaylistItem(name, index, -1);
-                    else if (which == 2) moveNamedPlaylistItem(name, index, 1);
-                    else if (which == 3) {
+                    else if (which == 1) {
                         String value = item.optString("url", item.optString("uri", ""));
                         if (!value.isEmpty()) {
                             ClipboardManager clipboard = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
                             if (clipboard != null) clipboard.setPrimaryClip(ClipData.newPlainText("playlist", value));
                             Toast.makeText(this, "تم نسخ الرابط", Toast.LENGTH_SHORT).show();
                         }
-                    } else if (which == 4) {
+                    } else if (which == 2) {
                         new AlertDialog.Builder(this, R.style.ModernDialogTheme)
                                 .setMessage("حذف هذا العنصر من القائمة؟")
                                 .setPositiveButton("حذف", (d, w) -> removeNamedPlaylistItem(name, index))
@@ -2243,6 +2281,22 @@ public class MainActivity extends Activity {
         putNamedPlaylistItems(all, name, items);
         saveNamedPlaylists(all);
         Toast.makeText(this, "تمت إضافة " + picked.size() + " عنصر إلى " + name, Toast.LENGTH_SHORT).show();
+        showNamedPlaylistDialog(name);
+    }
+
+    private void moveNamedPlaylistItemToPosition(String name, int from, int to) {
+        JSONObject all = loadNamedPlaylists();
+        JSONArray old = all.optJSONArray(name);
+        if (old == null || from < 0 || to < 0 || from >= old.length()
+                || to >= old.length() || from == to) return;
+        java.util.ArrayList<Object> ordered = new java.util.ArrayList<>();
+        for (int i = 0; i < old.length(); i++) ordered.add(old.opt(i));
+        Object moved = ordered.remove(from);
+        ordered.add(to, moved);
+        JSONArray updated = new JSONArray();
+        for (Object item : ordered) updated.put(item);
+        putNamedPlaylistItems(all, name, updated);
+        saveNamedPlaylists(all);
         showNamedPlaylistDialog(name);
     }
 
