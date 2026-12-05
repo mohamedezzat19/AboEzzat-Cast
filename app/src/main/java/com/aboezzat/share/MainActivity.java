@@ -234,6 +234,7 @@ public class MainActivity extends Activity {
         setupBottomNavigation();
         applyDarkMode(findViewById(R.id.drawer_layout), prefs.getBoolean("dark_mode", true));
         updateDarkModeMenuLabel(prefs.getBoolean("dark_mode", true));
+        if (handleYouTubePlaylistImportIntent(getIntent())) return;
         String pendingSendUrl = getIntent().getStringExtra("send_saved_url_to_tv");
         if (pendingSendUrl != null && !pendingSendUrl.trim().isEmpty()) {
             final String urlToSend = pendingSendUrl.trim();
@@ -1663,6 +1664,215 @@ public class MainActivity extends Activity {
         });
     }
 
+
+    private boolean handleYouTubePlaylistImportIntent(Intent intent) {
+        if (intent == null) return false;
+        String url = intent.getStringExtra("import_youtube_playlist_url");
+        if (url == null || url.trim().isEmpty()) return false;
+        intent.removeExtra("import_youtube_playlist_url");
+        showCreateYouTubePlaylistDialog(url.trim());
+        return true;
+    }
+
+    private String getYouTubePlaylistId(String value) {
+        try {
+            Uri uri = Uri.parse(value);
+            String host = uri.getHost();
+            if (host == null) return null;
+            host = host.toLowerCase(java.util.Locale.ROOT);
+            if (!(host.equals("youtube.com") || host.endsWith(".youtube.com")
+                    || host.equals("youtu.be") || host.equals("youtube-nocookie.com")
+                    || host.endsWith(".youtube-nocookie.com"))) return null;
+            String id = uri.getQueryParameter("list");
+            return id == null || !id.matches("[A-Za-z0-9_-]{5,128}") ? null : id;
+        } catch (Exception ignored) { return null; }
+    }
+
+    private void showImportYouTubePlaylistDialog(String targetName) {
+        EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setHint("https://www.youtube.com/playlist?list=...");
+        new AlertDialog.Builder(this, R.style.ModernDialogTheme)
+                .setTitle("استيراد قائمة YouTube")
+                .setMessage("سيتم استيراد أول 50 فيديو بالترتيب، ثم تجهيز روابط التشغيل عند إرسال القائمة.")
+                .setView(input)
+                .setPositiveButton("استيراد", (d, w) -> {
+                    String url = input.getText().toString().trim();
+                    if (getYouTubePlaylistId(url) == null) {
+                        Toast.makeText(this, "رابط قائمة YouTube غير صالح أو لا يحتوي على list=", Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    importYouTubePlaylist(targetName, url);
+                }).setNegativeButton("إلغاء", null).show();
+    }
+
+    private void showCreateYouTubePlaylistDialog(String url) {
+        EditText nameInput = new EditText(this);
+        nameInput.setSingleLine(true);
+        nameInput.setText("قائمة YouTube");
+        new AlertDialog.Builder(this, R.style.ModernDialogTheme)
+                .setTitle("استيراد قائمة YouTube").setMessage("اكتب اسمًا للقائمة").setView(nameInput)
+                .setPositiveButton("استيراد", (d, w) -> {
+                    String name = nameInput.getText().toString().trim();
+                    if (name.isEmpty()) { Toast.makeText(this, "اكتب اسم القائمة", Toast.LENGTH_SHORT).show(); return; }
+                    JSONObject all = loadNamedPlaylists();
+                    if (all.has(name)) {
+                        Toast.makeText(this, "اسم القائمة موجود بالفعل؛ افتحها واستورد الرابط بداخلها", Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    putNamedPlaylistItems(all, name, new JSONArray());
+                    saveNamedPlaylists(all);
+                    importYouTubePlaylist(name, url);
+                }).setNegativeButton("إلغاء", null).show();
+    }
+
+    private void importYouTubePlaylist(String targetName, String playlistUrl) {
+        String playlistId = getYouTubePlaylistId(playlistUrl);
+        if (playlistId == null) { Toast.makeText(this, "رابط قائمة YouTube غير صالح.", Toast.LENGTH_LONG).show(); return; }
+        Toast.makeText(this, "جاري قراءة عناصر قائمة YouTube...", Toast.LENGTH_SHORT).show();
+        PLAYLIST_PREVIEW_EXECUTOR.execute(() -> {
+            try {
+                JSONArray imported = fetchYouTubePlaylistItems(playlistId);
+                if (imported.length() == 0) throw new IOException("لم يتم العثور على فيديوهات عامة قابلة للاستيراد.");
+                JSONObject all = loadNamedPlaylists();
+                JSONArray existing = all.optJSONArray(targetName);
+                if (existing == null) existing = new JSONArray();
+                if (existing.length() + imported.length() > 50)
+                    throw new IOException("الحد الأقصى 50 عنصرًا؛ الموجود حاليًا " + existing.length());
+                for (int i = 0; i < imported.length(); i++) existing.put(imported.getJSONObject(i));
+                putNamedPlaylistItems(all, targetName, existing);
+                saveNamedPlaylists(all);
+                runOnUiThread(() -> {
+                    Toast.makeText(MainActivity.this, "تم استيراد " + imported.length()
+                            + " فيديو بالترتيب إلى " + targetName, Toast.LENGTH_LONG).show();
+                    showNamedPlaylistDialog(targetName);
+                });
+            } catch (Exception error) {
+                runOnUiThread(() -> Toast.makeText(MainActivity.this,
+                        "تعذر استيراد قائمة YouTube: " + error.getMessage(), Toast.LENGTH_LONG).show());
+            }
+        });
+    }
+
+    private JSONArray fetchYouTubePlaylistItems(String playlistId) throws Exception {
+        JSONArray result = new JSONArray();
+        Set<String> seen = new HashSet<>();
+        String continuation = null;
+        for (int page = 0; page < 5 && result.length() < 50; page++) {
+            JSONObject payload = new JSONObject();
+            JSONObject context = new JSONObject();
+            JSONObject clientContext = new JSONObject();
+            clientContext.put("clientName", "WEB");
+            clientContext.put("clientVersion", "2.20261201.00.00");
+            clientContext.put("hl", "ar");
+            clientContext.put("gl", "US");
+            context.put("client", clientContext);
+            payload.put("context", context);
+            if (continuation == null) payload.put("browseId", "VL" + playlistId);
+            else payload.put("continuation", continuation);
+
+            java.net.HttpURLConnection connection = null;
+            JSONObject response;
+            try {
+                connection = (java.net.HttpURLConnection) new java.net.URL(
+                        "https://www.youtube.com/youtubei/v1/browse?prettyPrint=false").openConnection();
+                connection.setRequestMethod("POST");
+                connection.setConnectTimeout(12000);
+                connection.setReadTimeout(15000);
+                connection.setDoOutput(true);
+                connection.setRequestProperty("Content-Type", "application/json");
+                connection.setRequestProperty("Accept", "application/json");
+                connection.setRequestProperty("Origin", "https://www.youtube.com");
+                connection.setRequestProperty("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36");
+                connection.getOutputStream().write(payload.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                int status = connection.getResponseCode();
+                if (status != 200) throw new IOException("YouTube HTTP " + status
+                        + "؛ قد تكون القائمة خاصة أو تتطلب تسجيل الدخول.");
+                java.io.InputStream input = connection.getInputStream();
+                java.io.ByteArrayOutputStream output = new java.io.ByteArrayOutputStream();
+                byte[] buffer = new byte[8192]; int count, total = 0;
+                while ((count = input.read(buffer)) != -1) {
+                    total += count;
+                    if (total > 3 * 1024 * 1024) throw new IOException("استجابة قائمة YouTube أكبر من المسموح.");
+                    output.write(buffer, 0, count);
+                }
+                input.close();
+                response = new JSONObject(output.toString("UTF-8"));
+            } finally { if (connection != null) connection.disconnect(); }
+            collectYouTubePlaylistVideos(response, result, seen);
+            continuation = findYouTubeContinuation(response);
+            if (continuation == null || continuation.isEmpty()) break;
+        }
+        return result;
+    }
+
+    private void collectYouTubePlaylistVideos(Object node, JSONArray result, Set<String> seen) throws Exception {
+        if (node == null || result.length() >= 50) return;
+        if (node instanceof JSONObject) {
+            JSONObject object = (JSONObject) node;
+            JSONObject renderer = object.optJSONObject("playlistVideoRenderer");
+            if (renderer != null) {
+                String videoId = renderer.optString("videoId", "");
+                if (videoId.matches("[A-Za-z0-9_-]{11}") && seen.add(videoId)) {
+                    String title = "";
+                    JSONObject titleObject = renderer.optJSONObject("title");
+                    JSONArray runs = titleObject == null ? null : titleObject.optJSONArray("runs");
+                    if (runs != null && runs.length() > 0 && runs.optJSONObject(0) != null)
+                        title = runs.optJSONObject(0).optString("text", "");
+                    if (title.isEmpty() && titleObject != null) title = titleObject.optString("simpleText", "");
+                    String thumbnail = "";
+                    JSONObject thumbnailObject = renderer.optJSONObject("thumbnail");
+                    JSONArray thumbs = thumbnailObject == null ? null : thumbnailObject.optJSONArray("thumbnails");
+                    if (thumbs != null && thumbs.length() > 0) {
+                        JSONObject last = thumbs.optJSONObject(thumbs.length() - 1);
+                        if (last != null) thumbnail = last.optString("url", "");
+                    }
+                    String watchUrl = "https://www.youtube.com/watch?v=" + videoId;
+                    JSONObject item = new JSONObject();
+                    item.put("url", watchUrl);
+                    item.put("sourceUrl", watchUrl);
+                    item.put("name", title.isEmpty() ? "YouTube video" : title);
+                    if (thumbnail.startsWith("https://")) item.put("thumbnail", thumbnail);
+                    item.put("headers", new JSONObject());
+                    result.put(item);
+                }
+            }
+            java.util.Iterator<String> keys = object.keys();
+            while (keys.hasNext() && result.length() < 50) {
+                String key = keys.next();
+                if (!"playlistVideoRenderer".equals(key)) collectYouTubePlaylistVideos(object.opt(key), result, seen);
+            }
+        } else if (node instanceof JSONArray) {
+            JSONArray array = (JSONArray) node;
+            for (int i = 0; i < array.length() && result.length() < 50; i++)
+                collectYouTubePlaylistVideos(array.opt(i), result, seen);
+        }
+    }
+
+    private String findYouTubeContinuation(Object node) {
+        if (node == null) return null;
+        if (node instanceof JSONObject) {
+            JSONObject object = (JSONObject) node;
+            JSONObject command = object.optJSONObject("continuationCommand");
+            if (command != null) {
+                String token = command.optString("token", "");
+                if (!token.isEmpty()) return token;
+            }
+            java.util.Iterator<String> keys = object.keys();
+            while (keys.hasNext()) {
+                String found = findYouTubeContinuation(object.opt(keys.next()));
+                if (found != null) return found;
+            }
+        } else if (node instanceof JSONArray) {
+            JSONArray array = (JSONArray) node;
+            for (int i = 0; i < array.length(); i++) {
+                String found = findYouTubeContinuation(array.opt(i));
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
     private void showAddPlaylistLinkDialog(String name) {
         EditText input = new EditText(this);
         input.setSingleLine(true);
@@ -2063,6 +2273,14 @@ public class MainActivity extends Activity {
         addLink.setOnClickListener(v -> showAddPlaylistLinkDialog(name));
         panel.addView(addLink, new LinearLayout.LayoutParams(-1, -2));
 
+        TextView importYouTube = new TextView(this);
+        importYouTube.setText("⇩  استيراد قائمة YouTube من رابط");
+        importYouTube.setTextColor(0xFF80DEEA);
+        importYouTube.setTextSize(13);
+        importYouTube.setGravity(Gravity.CENTER);
+        importYouTube.setPadding(dp(10), dp(10), dp(10), dp(10));
+        importYouTube.setOnClickListener(v -> showImportYouTubePlaylistDialog(name));
+        panel.addView(importYouTube, new LinearLayout.LayoutParams(-1, -2));
         TextView importM3u = new TextView(this);
         importM3u.setText("⇩  استيراد قائمة M3U من رابط");
         importM3u.setTextColor(0xFF80DEEA);
@@ -3854,6 +4072,7 @@ private void showManualIpDialog() {
         setIntent(intent);
 
         if (handleM3uImportIntent(intent)) return;
+        if (handleYouTubePlaylistImportIntent(intent)) return;
 
         String sendUrl = intent == null ? null : intent.getStringExtra("send_saved_url_to_tv");
         if (sendUrl != null && !sendUrl.trim().isEmpty()) {
