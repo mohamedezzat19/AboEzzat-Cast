@@ -168,6 +168,8 @@ public class MainActivity extends Activity {
 
     private final List<Uri> videoQueue = new ArrayList<>();
     private int currentVideoIndex = 0;
+    // Restored queues are saved data, not proof that local playback is currently active.
+    private boolean localMediaQueueActive = false;
 
     private final Handler slideHandler = new Handler(Looper.getMainLooper());
     private final Runnable slideRunnable = new Runnable() {
@@ -293,7 +295,7 @@ public class MainActivity extends Activity {
         findViewById(R.id.card_slideshow).setOnClickListener(v -> openMediaPicker(true));
 
         findViewById(R.id.btn_play_pause).setOnClickListener(v -> {
-            if (!slideshowQueue.isEmpty()) {
+            if (localMediaQueueActive && !slideshowQueue.isEmpty()) {
                 if (isSlideshowRunning) {
                     isSlideshowRunning = false;
                     slideHandler.removeCallbacks(slideRunnable);
@@ -314,11 +316,11 @@ public class MainActivity extends Activity {
         findViewById(R.id.btn_forward).setOnClickListener(v -> sendRemoteCommand("ff"));
 
         findViewById(R.id.btn_next).setOnClickListener(v -> {
-            if (!slideshowQueue.isEmpty()) {
+            if (localMediaQueueActive && !slideshowQueue.isEmpty()) {
                 currentSlideIndex = (currentSlideIndex + 1) % slideshowQueue.size();
                 setSelectedMediaUri(slideshowQueue.get(currentSlideIndex));
                 castLocalMediaToTv(false);
-            } else if (videoQueue.size() > 1 && currentVideoIndex < videoQueue.size() - 1) {
+            } else if (localMediaQueueActive && videoQueue.size() > 1 && currentVideoIndex < videoQueue.size() - 1) {
                 currentVideoIndex++;
                 setSelectedMediaUri(videoQueue.get(currentVideoIndex));
                 castLocalMediaToTv(true);
@@ -328,11 +330,11 @@ public class MainActivity extends Activity {
         });
 
         findViewById(R.id.btn_prev).setOnClickListener(v -> {
-            if (!slideshowQueue.isEmpty()) {
+            if (localMediaQueueActive && !slideshowQueue.isEmpty()) {
                 currentSlideIndex = (currentSlideIndex - 1 + slideshowQueue.size()) % slideshowQueue.size();
                 setSelectedMediaUri(slideshowQueue.get(currentSlideIndex));
                 castLocalMediaToTv(false);
-            } else if (videoQueue.size() > 1 && currentVideoIndex > 0) {
+            } else if (localMediaQueueActive && videoQueue.size() > 1 && currentVideoIndex > 0) {
                 currentVideoIndex--;
                 setSelectedMediaUri(videoQueue.get(currentVideoIndex));
                 castLocalMediaToTv(true);
@@ -785,6 +787,7 @@ public class MainActivity extends Activity {
         slideHandler.removeCallbacks(slideRunnable);
         slideshowQueue.clear();
         videoQueue.clear();
+        localMediaQueueActive = false;
         currentSlideIndex = 0;
         currentVideoIndex = 0;
         setSelectedMediaUri(null);
@@ -1403,6 +1406,7 @@ public class MainActivity extends Activity {
             final Uri item = recent.get(i);
             final int index = i;
             rows.addView(createMediaQueueRow(item, getMediaDisplayName(item, i), () -> {
+                localMediaQueueActive = videoQueue.contains(item) || slideshowQueue.contains(item);
                 setSelectedMediaUri(item);
                 if (videoQueue.contains(item)) currentVideoIndex = videoQueue.indexOf(item);
                 if (slideshowQueue.contains(item)) currentSlideIndex = slideshowQueue.indexOf(item);
@@ -1493,6 +1497,7 @@ public class MainActivity extends Activity {
             final int index = i;
             Uri uri = videoQueue.get(i);
             rows.addView(createMediaQueueRow(uri, getMediaDisplayName(uri, i), () -> {
+                localMediaQueueActive = true;
                 currentVideoIndex = index;
                 setSelectedMediaUri(uri);
                 castLocalMediaToTv(true);
@@ -1858,6 +1863,13 @@ public class MainActivity extends Activity {
     private void finishQueueTarget(int total, java.util.concurrent.atomic.AtomicInteger accepted,
                                    java.util.concurrent.atomic.AtomicInteger finished) {
         if (finished.incrementAndGet() == total) runOnUiThread(() -> {
+            if (accepted.get() > 0) {
+                // A receiver-managed playlist owns next/previous now; do not let an
+                // older phone-local queue intercept its remote controls.
+                localMediaQueueActive = false;
+                isSlideshowRunning = false;
+                slideHandler.removeCallbacks(slideRunnable);
+            }
             Toast.makeText(this, "تم إرسال قائمة التشغيل إلى " + accepted.get()
                     + " من " + total + " أجهزة", Toast.LENGTH_LONG).show();
         });
@@ -3826,6 +3838,7 @@ private void showManualIpDialog() {
             addRecentMedia(uri);
         }
         if (imageShare && !slideshowQueue.isEmpty()) {
+            localMediaQueueActive = true;
             currentSlideIndex = 0;
             persistMediaQueues();
             setSelectedMediaUri(slideshowQueue.get(0));
@@ -3834,6 +3847,7 @@ private void showManualIpDialog() {
                 slideHandler.postDelayed(slideRunnable, 5000);
             }
         } else if (!videoQueue.isEmpty()) {
+            localMediaQueueActive = true;
             currentVideoIndex = 0;
             persistMediaQueues();
             setSelectedMediaUri(videoQueue.get(0));
@@ -3900,6 +3914,10 @@ private void showManualIpDialog() {
         // Probe every selected receiver first, then ask once for the whole group.
         // A timeout is not proof of active playback, so that receiver remains eligible.
         Runnable playBatch = () -> {
+            // Once a remote URL is dispatched, the receiver owns playback navigation.
+            localMediaQueueActive = false;
+            isSlideshowRunning = false;
+            slideHandler.removeCallbacks(slideRunnable);
             if (isLikelyVideoClipboardUrl(mediaUrl)) {
                 sendSingleUrlQueueBatch(targets, mediaUrl, "replace", finishWhenDone);
             } else {
@@ -4436,6 +4454,7 @@ private void showManualIpDialog() {
                 }
 
                 if (!videoQueue.isEmpty()) {
+                    localMediaQueueActive = true;
                     currentVideoIndex = 0;
                     persistMediaQueues();
                     for (Uri mediaUri : videoQueue) addRecentMedia(mediaUri);
@@ -4463,6 +4482,7 @@ private void showManualIpDialog() {
                 }
 
                 if (!slideshowQueue.isEmpty()) {
+                    localMediaQueueActive = true;
                     currentSlideIndex = 0;
                     persistMediaQueues();
                     for (Uri mediaUri : slideshowQueue) addRecentMedia(mediaUri);
