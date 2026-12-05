@@ -2111,7 +2111,7 @@ public class MainActivity extends Activity {
                     android.graphics.BitmapFactory.Options options = new android.graphics.BitmapFactory.Options();
                     int widthSample = bounds.outWidth > 0 ? bounds.outWidth / 320 : 1;
                     int heightSample = bounds.outHeight > 0 ? bounds.outHeight / 240 : 1;
-                    options.inSampleSize = Math.max(1, Math.min(Math.max(1, widthSample), Math.max(1, heightSample)));
+                    options.inSampleSize = Math.max(1, Math.max(Math.max(1, widthSample), Math.max(1, heightSample)));
                     try (java.io.InputStream input = getContentResolver().openInputStream(uri)) {
                         if (input != null) bitmap = android.graphics.BitmapFactory.decodeStream(input, null, options);
                     }
