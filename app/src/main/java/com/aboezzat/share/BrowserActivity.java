@@ -152,6 +152,7 @@ public class BrowserActivity extends Activity {
         public String pairedAudioUrl;
         public java.util.Map<String, String> requestHeaders = new java.util.LinkedHashMap<>();
         public boolean isSelected = false;
+        public int maxVideoHeight = 0;
 
         public CapturedMedia(String url, String title, String format, String posterUrl, int mediaType) {
             this.url = url;
@@ -2457,8 +2458,76 @@ public class BrowserActivity extends Activity {
             });
             if (mediaType == 1 && isHlsManifestUrl(url)) {
                 discoverHlsQualityVariants(url, title, posterUrl, requestHeaders, activePlaybackKey);
+            } else if (mediaType == 1 && isDashManifestUrl(url)) {
+                discoverDashQualityVariants(url, title, posterUrl, requestHeaders, activePlaybackKey);
             }
         }
+    }
+
+
+    private boolean isDashManifestUrl(String value) {
+        if (value == null) return false;
+        String lower = value.toLowerCase(Locale.ROOT);
+        return lower.matches(".*\\.mpd(?:[?#].*)?$")
+                || lower.contains("application/dash+xml") || lower.contains("format=mpd")
+                || lower.contains("manifest(format=mpd");
+    }
+
+    private void discoverDashQualityVariants(String manifestUrl, String title, String posterUrl,
+                                              Map<String, String> requestHeaders, String captureKey) {
+        if (captureKey == null || captureKey.isEmpty()
+                || !captureKey.equals(activePlaybackKey)
+                || !addBoundedProbeRequest(hlsVariantProbeRequests, captureKey + "|dash|" + manifestUrl)) return;
+        Map<String, String> headers = requestHeaders == null
+                ? new LinkedHashMap<>() : new LinkedHashMap<>(requestHeaders);
+        if (!headers.containsKey("user-agent")) {
+            WebView current = getCurrentWebView();
+            if (current != null) headers.put("user-agent", current.getSettings().getUserAgentString());
+        }
+        if (!headers.containsKey("referer") && activePageUrl != null && !activePageUrl.isEmpty()) {
+            headers.put("referer", activePageUrl);
+        }
+        String cookie = CookieManager.getInstance().getCookie(manifestUrl);
+        if (!headers.containsKey("cookie") && cookie != null && !cookie.isEmpty()
+                && cookie.length() <= 8192 && !cookie.contains("\r") && !cookie.contains("\n")) {
+            headers.put("cookie", cookie);
+        }
+        AsyncTask.execute(() -> {
+            if (!isSafePublicHttpUrl(manifestUrl)) return;
+            List<DashRepresentationExtractor.Representation> reps =
+                    DashRepresentationExtractor.extract(manifestUrl, headers);
+            if (reps.isEmpty() || !captureKey.equals(activePlaybackKey)) return;
+            synchronized (capturedList) {
+                for (int i = capturedList.size() - 1; i >= 0; i--) {
+                    CapturedMedia existing = capturedList.get(i);
+                    if (existing.mediaType == 1 && manifestUrl.equalsIgnoreCase(existing.url)) {
+                        capturedList.remove(i);
+                    }
+                }
+                boolean first = true;
+                String safeTitle = title == null || title.trim().isEmpty()
+                        ? "فيديو قيد التشغيل" : title.trim();
+                if (safeTitle.length() > 70) safeTitle = safeTitle.substring(0, 70) + "...";
+                for (DashRepresentationExtractor.Representation rep : reps) {
+                    CapturedMedia option = new CapturedMedia(manifestUrl, safeTitle,
+                            "🎬 " + rep.label + " • DASH", posterUrl, 1);
+                    option.maxVideoHeight = rep.height;
+                    option.isSelected = first;
+                    first = false;
+                    option.requestHeaders.putAll(headers);
+                    capturedList.add(option);
+                    if (posterUrl != null && !posterUrl.isEmpty()) loadThumbnailAsync(option);
+                }
+            }
+            runOnUiThread(() -> {
+                if (!captureKey.equals(activePlaybackKey)) return;
+                if (capturedMediaAdapter != null) capturedMediaAdapter.notifyDataSetChanged();
+                if (btnCast != null) btnCast.setText("📺 " + capturedList.size());
+                Toast.makeText(BrowserActivity.this,
+                        "تم العثور على " + reps.size() + " جودة DASH فعلية",
+                        Toast.LENGTH_SHORT).show();
+            });
+        });
     }
 
     private boolean isHlsManifestUrl(String value) {
@@ -3739,7 +3808,7 @@ public class BrowserActivity extends Activity {
                     if (which == 0) {
                         mergeAndCastToTv();
                     } else if (which == 1) {
-                        castToTv(media.url, media.pairedAudioUrl, media.requestHeaders);
+                        castToTv(media.url, media.pairedAudioUrl, media.requestHeaders, media.maxVideoHeight);
                     } else if (which == 2) {
                         // This row action must download this exact media URL.
                         // The bulk-download button below is the only action that
@@ -3766,7 +3835,16 @@ public class BrowserActivity extends Activity {
 
     private Request buildReceiverPlayRequest(String endpoint, String videoUrl, String audioUrl,
                                              java.util.Map<String, String> capturedHeaders) throws Exception {
+        return buildReceiverPlayRequest(endpoint, videoUrl, audioUrl, capturedHeaders, 0);
+    }
+
+    private Request buildReceiverPlayRequest(String endpoint, String videoUrl, String audioUrl,
+                                             java.util.Map<String, String> capturedHeaders,
+                                             int maxVideoHeight) throws Exception {
         JSONObject payload = new JSONObject();
+        if (maxVideoHeight >= 144 && maxVideoHeight <= 4320) {
+            payload.put("maxVideoHeight", maxVideoHeight);
+        }
         if (isBlockedAdUrl(videoUrl) || isBlockedAdUrl(audioUrl)) {
             throw new IllegalArgumentException("تم استبعاد رابط إعلاني");
         }
@@ -3862,7 +3940,7 @@ public class BrowserActivity extends Activity {
             }
             if (selectedQuality != null) {
                 castToTv(selectedQuality.url, selectedQuality.pairedAudioUrl,
-                        selectedQuality.requestHeaders);
+                        selectedQuality.requestHeaders, selectedQuality.maxVideoHeight);
             } else {
                 extractYouTubeForPage(youtubePage, true);
             }
@@ -3912,7 +3990,8 @@ public class BrowserActivity extends Activity {
         }
 
         if (audioTrackUrl.isEmpty()) {
-            castToTv(videoTrackUrl, null, bestVideo == null ? null : bestVideo.requestHeaders);
+            castToTv(videoTrackUrl, null, bestVideo == null ? null : bestVideo.requestHeaders,
+                    bestVideo == null ? 0 : bestVideo.maxVideoHeight);
             return;
         }
 
@@ -4130,6 +4209,11 @@ public class BrowserActivity extends Activity {
     private void castToTv(String mediaUrl, String audioUrl) { castToTv(mediaUrl, audioUrl, null); }
 
     private void castToTv(String mediaUrl, String audioUrl, java.util.Map<String, String> capturedHeaders) {
+        castToTv(mediaUrl, audioUrl, capturedHeaders, 0);
+    }
+
+    private void castToTv(String mediaUrl, String audioUrl, java.util.Map<String, String> capturedHeaders,
+                          int maxVideoHeight) {
         refreshSelectedReceiverIp();
         if (isBlockedAdUrl(mediaUrl) || isBlockedAdUrl(audioUrl)) {
             Toast.makeText(this, "تم استبعاد رابط إعلاني ولا يمكن تشغيله", Toast.LENGTH_SHORT).show();
@@ -4160,8 +4244,8 @@ public class BrowserActivity extends Activity {
                     if (isFinishing() || isDestroyed()) return;
                     // Unknown status must never silently replace a possibly active session.
                     showBrowserCastChoiceDialog(
-                            () -> sendBrowserCastRequest(receiverClient, endpoint, mediaUrl, audioUrl, capturedHeaders, null),
-                            () -> sendBrowserCastRequest(receiverClient, endpoint, mediaUrl, audioUrl, capturedHeaders, "append"));
+                            () -> sendBrowserCastRequest(receiverClient, endpoint, mediaUrl, audioUrl, capturedHeaders, null, maxVideoHeight),
+                            () -> sendBrowserCastRequest(receiverClient, endpoint, mediaUrl, audioUrl, capturedHeaders, "append", maxVideoHeight));
                 });
             }
             @Override public void onResponse(Call call, Response response) {
@@ -4192,14 +4276,14 @@ public class BrowserActivity extends Activity {
                     if (!hasKnownStatus) {
                         // HTTP errors or malformed status are treated as unknown, not idle.
                         showBrowserCastChoiceDialog(
-                                () -> sendBrowserCastRequest(receiverClient, endpoint, mediaUrl, audioUrl, capturedHeaders, null),
-                                () -> sendBrowserCastRequest(receiverClient, endpoint, mediaUrl, audioUrl, capturedHeaders, "append"));
+                                () -> sendBrowserCastRequest(receiverClient, endpoint, mediaUrl, audioUrl, capturedHeaders, null, maxVideoHeight),
+                                () -> sendBrowserCastRequest(receiverClient, endpoint, mediaUrl, audioUrl, capturedHeaders, "append", maxVideoHeight));
                     } else if (!hasActivePlayback) {
-                        sendBrowserCastRequest(receiverClient, endpoint, mediaUrl, audioUrl, capturedHeaders, null);
+                        sendBrowserCastRequest(receiverClient, endpoint, mediaUrl, audioUrl, capturedHeaders, null, maxVideoHeight);
                     } else {
                         showBrowserCastChoiceDialog(
-                                () -> sendBrowserCastRequest(receiverClient, endpoint, mediaUrl, audioUrl, capturedHeaders, null),
-                                () -> sendBrowserCastRequest(receiverClient, endpoint, mediaUrl, audioUrl, capturedHeaders, "append"));
+                                () -> sendBrowserCastRequest(receiverClient, endpoint, mediaUrl, audioUrl, capturedHeaders, null, maxVideoHeight),
+                                () -> sendBrowserCastRequest(receiverClient, endpoint, mediaUrl, audioUrl, capturedHeaders, "append", maxVideoHeight));
                     }
                 });
             }
@@ -4329,14 +4413,15 @@ public class BrowserActivity extends Activity {
 
     private void sendBrowserCastRequest(OkHttpClient receiverClient, String endpoint,
             String mediaUrl, String audioUrl, java.util.Map<String, String> capturedHeaders,
-            String queueMode) {
+            String queueMode, int maxVideoHeight) {
         try {
             Request req;
             if (queueMode == null) {
-                req = buildReceiverPlayRequest(endpoint, mediaUrl, audioUrl, capturedHeaders);
+                req = buildReceiverPlayRequest(endpoint, mediaUrl, audioUrl, capturedHeaders, maxVideoHeight);
             } else {
                 JSONObject item = new JSONObject();
                 item.put("url", mediaUrl);
+                if (maxVideoHeight >= 144 && maxVideoHeight <= 4320) item.put("maxVideoHeight", maxVideoHeight);
                 // Keep the original source page for providers whose extracted CDN
                 // URLs need page context (notably YouTube fallback and TikTok refresh).
                 String sourcePage = getCurrentYouTubePageUrl();
