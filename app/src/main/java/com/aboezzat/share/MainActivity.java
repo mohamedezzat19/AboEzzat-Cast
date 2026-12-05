@@ -220,6 +220,8 @@ public class MainActivity extends Activity {
 
         setContentView(R.layout.activity_main);
 
+        if (handleM3uImportIntent(getIntent())) return;
+
         // Silently check the Classic app's own release channel on launch.
         new AppUpdater(this).checkForUpdate(false);
 
@@ -1520,6 +1522,147 @@ public class MainActivity extends Activity {
                 }).setNegativeButton("رجوع", (d,w) -> showPlaylistDialog()).show();
     }
 
+
+    private boolean handleM3uImportIntent(Intent intent) {
+        if (intent == null) return false;
+        String url = intent.getStringExtra("import_m3u_playlist_url");
+        if (url == null || url.trim().isEmpty()) return false;
+        intent.removeExtra("import_m3u_playlist_url");
+        showCreateImportedM3uDialog(url.trim());
+        return true;
+    }
+
+    private void showCreateImportedM3uDialog(String url) {
+        EditText nameInput = new EditText(this);
+        nameInput.setSingleLine(true);
+        String suggested = "قائمة " + Uri.parse(url).getHost();
+        nameInput.setText(suggested == null ? "قائمة مستوردة" : suggested);
+        new AlertDialog.Builder(this, R.style.ModernDialogTheme)
+                .setTitle("استيراد قائمة M3U")
+                .setMessage("اكتب اسمًا للقائمة المستوردة")
+                .setView(nameInput)
+                .setPositiveButton("استيراد", (d, w) -> {
+                    String name = nameInput.getText().toString().trim();
+                    if (name.isEmpty()) {
+                        Toast.makeText(this, "اكتب اسم القائمة", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    JSONObject all = loadNamedPlaylists();
+                    if (all.has(name)) {
+                        Toast.makeText(this, "اسم القائمة موجود بالفعل؛ افتحها واستورد الرابط بداخلها", Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    putNamedPlaylistItems(all, name, new JSONArray());
+                    saveNamedPlaylists(all);
+                    importM3uPlaylist(name, url);
+                })
+                .setNegativeButton("إلغاء", null).show();
+    }
+
+    private void showImportM3uDialog(String name) {
+        EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setHint("https://example.com/playlist.m3u");
+        new AlertDialog.Builder(this, R.style.ModernDialogTheme)
+                .setTitle("استيراد قائمة M3U")
+                .setMessage("يدعم ملفات M3U التي تحتوي على عناصر وسائط. ملفات HLS الخاصة بجودة فيديو واحد ليست قوائم عناصر.")
+                .setView(input)
+                .setPositiveButton("استيراد", (d, w) -> {
+                    String url = input.getText().toString().trim();
+                    Uri parsed = Uri.parse(url);
+                    String scheme = parsed.getScheme();
+                    if (url.length() > 4096 || parsed.getHost() == null || parsed.getUserInfo() != null
+                            || !("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme))
+                            || !parsed.getPath().toLowerCase(java.util.Locale.ROOT).endsWith(".m3u")) {
+                        Toast.makeText(this, "اكتب رابط ملف M3U صحيحًا ينتهي بـ .m3u", Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    importM3uPlaylist(name, url);
+                })
+                .setNegativeButton("إلغاء", null).show();
+    }
+
+    private void importM3uPlaylist(String name, String url) {
+        Request request;
+        try {
+            request = new Request.Builder().url(url)
+                    .header("Accept", "audio/x-mpegurl, application/x-mpegurl, text/plain, */*")
+                    .build();
+        } catch (Exception error) {
+            Toast.makeText(this, "رابط القائمة غير صالح.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        client.newCall(request).enqueue(new Callback() {
+            @Override public void onFailure(Call call, IOException error) {
+                runOnUiThread(() -> Toast.makeText(MainActivity.this,
+                        "تعذر تحميل قائمة M3U: " + error.getMessage(), Toast.LENGTH_LONG).show());
+            }
+            @Override public void onResponse(Call call, Response response) {
+                try (Response closeable = response) {
+                    if (!closeable.isSuccessful() || closeable.body() == null)
+                        throw new IOException("الموقع لم يرجع ملف قائمة صالحًا (HTTP " + closeable.code() + ")");
+                    String body = closeable.body().string();
+                    if (body.length() > 2 * 1024 * 1024)
+                        throw new IOException("حجم ملف القائمة أكبر من 2 ميجابايت");
+                    if (body.toUpperCase(java.util.Locale.ROOT).contains("#EXT-X-"))
+                        throw new IOException("هذا ملف HLS لجودة فيديو واحد، وليس قائمة تشغيل M3U مستقلة");
+                    String[] lines = body.split("\\r?\\n");
+                    JSONArray imported = new JSONArray();
+                    String pendingTitle = "";
+                    for (String raw : lines) {
+                        String line = raw == null ? "" : raw.trim();
+                        if (line.isEmpty()) continue;
+                        if (line.startsWith("#EXTINF:")) {
+                            int comma = line.indexOf(',');
+                            pendingTitle = comma >= 0 && comma + 1 < line.length()
+                                    ? line.substring(comma + 1).trim() : "";
+                            continue;
+                        }
+                        if (line.startsWith("#")) continue;
+                        String resolvedUrl;
+                        try {
+                            java.net.URI base = new java.net.URI(url);
+                            resolvedUrl = base.resolve(new java.net.URI(line)).toString();
+                            Uri media = Uri.parse(resolvedUrl);
+                            String scheme = media.getScheme();
+                            if (media.getHost() == null || media.getUserInfo() != null
+                                    || !("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme))) continue;
+                        } catch (Exception invalidLine) { continue; }
+                        JSONObject item = new JSONObject();
+                        item.put("url", resolvedUrl);
+                        item.put("sourceUrl", resolvedUrl);
+                        item.put("name", pendingTitle.isEmpty()
+                                ? getCompactSavedUrlLabel(resolvedUrl) : pendingTitle);
+                        item.put("mime", "text/uri-list");
+                        item.put("headers", new JSONObject());
+                        imported.put(item);
+                        pendingTitle = "";
+                        if (imported.length() > 50) throw new IOException("القائمة تحتوي على أكثر من 50 عنصرًا");
+                    }
+                    if (imported.length() == 0) throw new IOException("لم يتم العثور على عناصر وسائط داخل ملف M3U");
+                    JSONObject all = loadNamedPlaylists();
+                    JSONArray existing = all.optJSONArray(name);
+                    if (existing == null) existing = new JSONArray();
+                    if (existing.length() + imported.length() > 50)
+                        throw new IOException("الحد الأقصى 50 عنصرًا في القائمة؛ الموجود حاليًا "
+                                + existing.length() + " عنصرًا");
+                    for (int i = 0; i < imported.length(); i++) existing.put(imported.getJSONObject(i));
+                    putNamedPlaylistItems(all, name, existing);
+                    saveNamedPlaylists(all);
+                    runOnUiThread(() -> {
+                        Toast.makeText(MainActivity.this,
+                                "تم استيراد " + imported.length() + " عنصرًا إلى " + name,
+                                Toast.LENGTH_LONG).show();
+                        showNamedPlaylistDialog(name);
+                    });
+                } catch (Exception error) {
+                    runOnUiThread(() -> Toast.makeText(MainActivity.this,
+                            "تعذر استيراد القائمة: " + error.getMessage(), Toast.LENGTH_LONG).show());
+                }
+            }
+        });
+    }
+
     private void showAddPlaylistLinkDialog(String name) {
         EditText input = new EditText(this);
         input.setSingleLine(true);
@@ -1919,6 +2062,15 @@ public class MainActivity extends Activity {
         addLink.setPadding(dp(10), dp(11), dp(10), dp(11));
         addLink.setOnClickListener(v -> showAddPlaylistLinkDialog(name));
         panel.addView(addLink, new LinearLayout.LayoutParams(-1, -2));
+
+        TextView importM3u = new TextView(this);
+        importM3u.setText("⇩  استيراد قائمة M3U من رابط");
+        importM3u.setTextColor(0xFF80DEEA);
+        importM3u.setTextSize(13);
+        importM3u.setGravity(Gravity.CENTER);
+        importM3u.setPadding(dp(10), dp(10), dp(10), dp(10));
+        importM3u.setOnClickListener(v -> showImportM3uDialog(name));
+        panel.addView(importM3u, new LinearLayout.LayoutParams(-1, -2));
         android.widget.ScrollView scroll = new android.widget.ScrollView(this);
         LinearLayout rows = new LinearLayout(this);
         rows.setOrientation(LinearLayout.VERTICAL);
@@ -3700,6 +3852,8 @@ private void showManualIpDialog() {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
+
+        if (handleM3uImportIntent(intent)) return;
 
         String sendUrl = intent == null ? null : intent.getStringExtra("send_saved_url_to_tv");
         if (sendUrl != null && !sendUrl.trim().isEmpty()) {
