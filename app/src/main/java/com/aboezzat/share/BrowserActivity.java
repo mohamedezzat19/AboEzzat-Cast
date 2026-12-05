@@ -3766,7 +3766,16 @@ public class BrowserActivity extends Activity {
 
     private Request buildReceiverPlayRequest(String endpoint, String videoUrl, String audioUrl,
                                              java.util.Map<String, String> capturedHeaders) throws Exception {
+        return buildReceiverPlayRequest(endpoint, videoUrl, audioUrl, capturedHeaders, 0);
+    }
+
+    private Request buildReceiverPlayRequest(String endpoint, String videoUrl, String audioUrl,
+                                             java.util.Map<String, String> capturedHeaders,
+                                             int maxVideoHeight) throws Exception {
         JSONObject payload = new JSONObject();
+        if (maxVideoHeight >= 144 && maxVideoHeight <= 4320) {
+            payload.put("maxVideoHeight", maxVideoHeight);
+        }
         if (isBlockedAdUrl(videoUrl) || isBlockedAdUrl(audioUrl)) {
             throw new IllegalArgumentException("تم استبعاد رابط إعلاني");
         }
@@ -4130,6 +4139,11 @@ public class BrowserActivity extends Activity {
     private void castToTv(String mediaUrl, String audioUrl) { castToTv(mediaUrl, audioUrl, null); }
 
     private void castToTv(String mediaUrl, String audioUrl, java.util.Map<String, String> capturedHeaders) {
+        castToTv(mediaUrl, audioUrl, capturedHeaders, 0);
+    }
+
+    private void castToTv(String mediaUrl, String audioUrl, java.util.Map<String, String> capturedHeaders,
+                          int maxVideoHeight) {
         refreshSelectedReceiverIp();
         if (isBlockedAdUrl(mediaUrl) || isBlockedAdUrl(audioUrl)) {
             Toast.makeText(this, "تم استبعاد رابط إعلاني ولا يمكن تشغيله", Toast.LENGTH_SHORT).show();
@@ -4160,8 +4174,8 @@ public class BrowserActivity extends Activity {
                     if (isFinishing() || isDestroyed()) return;
                     // Unknown status must never silently replace a possibly active session.
                     showBrowserCastChoiceDialog(
-                            () -> sendBrowserCastRequest(receiverClient, endpoint, mediaUrl, audioUrl, capturedHeaders, null),
-                            () -> sendBrowserCastRequest(receiverClient, endpoint, mediaUrl, audioUrl, capturedHeaders, "append"));
+                            () -> sendBrowserCastRequest(receiverClient, endpoint, mediaUrl, audioUrl, capturedHeaders, null, maxVideoHeight),
+                            () -> sendBrowserCastRequest(receiverClient, endpoint, mediaUrl, audioUrl, capturedHeaders, "append", maxVideoHeight));
                 });
             }
             @Override public void onResponse(Call call, Response response) {
@@ -4192,14 +4206,14 @@ public class BrowserActivity extends Activity {
                     if (!hasKnownStatus) {
                         // HTTP errors or malformed status are treated as unknown, not idle.
                         showBrowserCastChoiceDialog(
-                                () -> sendBrowserCastRequest(receiverClient, endpoint, mediaUrl, audioUrl, capturedHeaders, null),
-                                () -> sendBrowserCastRequest(receiverClient, endpoint, mediaUrl, audioUrl, capturedHeaders, "append"));
+                                () -> sendBrowserCastRequest(receiverClient, endpoint, mediaUrl, audioUrl, capturedHeaders, null, maxVideoHeight),
+                                () -> sendBrowserCastRequest(receiverClient, endpoint, mediaUrl, audioUrl, capturedHeaders, "append", maxVideoHeight));
                     } else if (!hasActivePlayback) {
-                        sendBrowserCastRequest(receiverClient, endpoint, mediaUrl, audioUrl, capturedHeaders, null);
+                        sendBrowserCastRequest(receiverClient, endpoint, mediaUrl, audioUrl, capturedHeaders, null, maxVideoHeight);
                     } else {
                         showBrowserCastChoiceDialog(
-                                () -> sendBrowserCastRequest(receiverClient, endpoint, mediaUrl, audioUrl, capturedHeaders, null),
-                                () -> sendBrowserCastRequest(receiverClient, endpoint, mediaUrl, audioUrl, capturedHeaders, "append"));
+                                () -> sendBrowserCastRequest(receiverClient, endpoint, mediaUrl, audioUrl, capturedHeaders, null, maxVideoHeight),
+                                () -> sendBrowserCastRequest(receiverClient, endpoint, mediaUrl, audioUrl, capturedHeaders, "append", maxVideoHeight));
                     }
                 });
             }
@@ -4329,14 +4343,15 @@ public class BrowserActivity extends Activity {
 
     private void sendBrowserCastRequest(OkHttpClient receiverClient, String endpoint,
             String mediaUrl, String audioUrl, java.util.Map<String, String> capturedHeaders,
-            String queueMode) {
+            String queueMode, int maxVideoHeight) {
         try {
             Request req;
             if (queueMode == null) {
-                req = buildReceiverPlayRequest(endpoint, mediaUrl, audioUrl, capturedHeaders);
+                req = buildReceiverPlayRequest(endpoint, mediaUrl, audioUrl, capturedHeaders, maxVideoHeight);
             } else {
                 JSONObject item = new JSONObject();
                 item.put("url", mediaUrl);
+                if (maxVideoHeight >= 144 && maxVideoHeight <= 4320) item.put("maxVideoHeight", maxVideoHeight);
                 // Keep the original source page for providers whose extracted CDN
                 // URLs need page context (notably YouTube fallback and TikTok refresh).
                 String sourcePage = getCurrentYouTubePageUrl();
