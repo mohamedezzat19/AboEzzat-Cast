@@ -987,7 +987,7 @@ public class MainActivity extends Activity {
             } finally {
                 if (connection != null) connection.disconnect();
             }
-        }).start();
+        });
     }
 
     // Library layout modeled on the supplied screenshot.
@@ -2153,7 +2153,7 @@ public class MainActivity extends Activity {
                 bounds.inJustDecodeBounds = true;
                 android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.length, bounds);
                 android.graphics.BitmapFactory.Options options = new android.graphics.BitmapFactory.Options();
-                options.inSampleSize = Math.max(1, Math.min(bounds.outWidth / 320, bounds.outHeight / 240));
+                options.inSampleSize = Math.max(1, Math.max(bounds.outWidth / 320, bounds.outHeight / 240));
                 android.graphics.Bitmap bitmap = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.length, options);
                 if (bitmap != null) runOnUiThread(() -> {
                     if (imageUrl.equals(target.getTag())) target.setImageBitmap(bitmap);
@@ -2166,7 +2166,7 @@ public class MainActivity extends Activity {
                                                ImageView thumbnailView, int originalIndex) {
         if (pageUrl == null || pageUrl.trim().isEmpty() || Boolean.TRUE.equals(titleView.getTag())) return;
         titleView.setTag(Boolean.TRUE);
-        new Thread(() -> {
+        PLAYLIST_PREVIEW_EXECUTOR.execute(() -> {
             java.net.HttpURLConnection connection = null;
             String pageTitle = "";
             String image = "";
