@@ -64,6 +64,8 @@ import javax.crypto.spec.SecretKeySpec;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 import fi.iki.elonen.NanoHTTPD;
 import okhttp3.Call;
@@ -86,6 +88,7 @@ public class MainActivity extends Activity {
     private static final int PICK_RECEIVER_QR_IMAGE_REQUEST = 104;
     private static final int PICK_NAMED_PLAYLIST_ITEMS_REQUEST = 105;
     private String activeNamedPlaylist = null;
+    private static final ExecutorService PLAYLIST_PREVIEW_EXECUTOR = Executors.newFixedThreadPool(3);
 
     private static final String PREF_SAVED_RECEIVERS = "saved_receivers_json";
     private static class SavedReceiverDevice {
@@ -965,7 +968,7 @@ public class MainActivity extends Activity {
     private void loadHistoryThumbnail(ImageView target, String imageUrl) {
         if (target == null || imageUrl == null || imageUrl.trim().isEmpty()) return;
         target.setTag(imageUrl);
-        new Thread(() -> {
+        PLAYLIST_PREVIEW_EXECUTOR.execute(() -> {
             java.net.HttpURLConnection connection = null;
             try {
                 java.net.URL url = new java.net.URL(imageUrl);
@@ -2027,7 +2030,10 @@ public class MainActivity extends Activity {
             if (!savedUrl.isEmpty()) {
                 String savedThumb = item.optString("thumbnail", "");
                 if (!savedThumb.isEmpty()) loadNamedPlaylistThumbnail(savedThumb, thumbnail);
-                loadNamedPlaylistPagePreview(name, savedUrl, label, thumbnail, index);
+                // Saved metadata is durable: don't re-fetch page HTML on every dialog open.
+                if (!item.has("name") || !item.has("thumbnail") || savedThumb.isEmpty()) {
+                    loadNamedPlaylistPagePreview(name, savedUrl, label, thumbnail, index);
+                }
             } else if ("content".equalsIgnoreCase(uri.getScheme())) {
                 loadLocalPlaylistThumbnail(uri, item.optString("mime", ""), thumbnail);
             }
@@ -2077,30 +2083,54 @@ public class MainActivity extends Activity {
     }
 
     private void loadLocalPlaylistThumbnail(Uri uri, String mime, ImageView target) {
-        try {
-            if (mime != null && mime.startsWith("video/")) {
-                android.media.MediaMetadataRetriever retriever = new android.media.MediaMetadataRetriever();
-                retriever.setDataSource(this, uri);
-                android.graphics.Bitmap frame = retriever.getFrameAtTime(1000000L);
-                if (frame == null) frame = retriever.getFrameAtTime(0L);
-                if (frame != null) target.setImageBitmap(frame);
-                retriever.release();
-            } else if (mime != null && mime.startsWith("image/")) {
-                target.setImageURI(uri);
-            } else {
-                target.setImageResource(android.R.drawable.ic_media_play);
-            }
-        } catch (Exception ignored) {
-            try { target.setImageURI(uri); } catch (Exception ignoredAgain) {
-                target.setImageResource(android.R.drawable.ic_media_play);
-            }
+        if (uri == null) return;
+        final String expectedTag = uri.toString();
+        target.setTag(expectedTag);
+        if (mime == null || mime.startsWith("audio/")) {
+            target.setImageResource(android.R.drawable.ic_media_play);
+            return;
         }
+        PLAYLIST_PREVIEW_EXECUTOR.execute(() -> {
+            android.graphics.Bitmap bitmap = null;
+            try {
+                if (mime.startsWith("video/")) {
+                    android.media.MediaMetadataRetriever retriever = new android.media.MediaMetadataRetriever();
+                    try {
+                        retriever.setDataSource(this, uri);
+                        bitmap = retriever.getFrameAtTime(1000000L);
+                        if (bitmap == null) bitmap = retriever.getFrameAtTime(0L);
+                    } finally {
+                        retriever.release();
+                    }
+                } else if (mime.startsWith("image/")) {
+                    android.graphics.BitmapFactory.Options bounds = new android.graphics.BitmapFactory.Options();
+                    bounds.inJustDecodeBounds = true;
+                    try (java.io.InputStream input = getContentResolver().openInputStream(uri)) {
+                        if (input != null) android.graphics.BitmapFactory.decodeStream(input, null, bounds);
+                    }
+                    android.graphics.BitmapFactory.Options options = new android.graphics.BitmapFactory.Options();
+                    int widthSample = bounds.outWidth > 0 ? bounds.outWidth / 320 : 1;
+                    int heightSample = bounds.outHeight > 0 ? bounds.outHeight / 240 : 1;
+                    options.inSampleSize = Math.max(1, Math.min(Math.max(1, widthSample), Math.max(1, heightSample)));
+                    try (java.io.InputStream input = getContentResolver().openInputStream(uri)) {
+                        if (input != null) bitmap = android.graphics.BitmapFactory.decodeStream(input, null, options);
+                    }
+                }
+            } catch (Exception ignored) {}
+            final android.graphics.Bitmap result = bitmap;
+            runOnUiThread(() -> {
+                if (expectedTag.equals(target.getTag())) {
+                    if (result != null) target.setImageBitmap(result);
+                    else target.setImageResource(android.R.drawable.ic_media_play);
+                }
+            });
+        });
     }
 
     private void loadNamedPlaylistThumbnail(String imageUrl, ImageView target) {
         if (imageUrl == null || imageUrl.trim().isEmpty()) return;
         target.setTag(imageUrl);
-        new Thread(() -> {
+        PLAYLIST_PREVIEW_EXECUTOR.execute(() -> {
             try {
                 java.net.URL url = new java.net.URL(imageUrl);
                 java.net.HttpURLConnection connection = (java.net.HttpURLConnection) url.openConnection();
@@ -2129,7 +2159,7 @@ public class MainActivity extends Activity {
                     if (imageUrl.equals(target.getTag())) target.setImageBitmap(bitmap);
                 });
             } catch (Exception ignored) {}
-        }, "playlist-thumb").start();
+        });
     }
 
     private void loadNamedPlaylistPagePreview(String playlistName, String pageUrl, TextView titleView,
@@ -2212,7 +2242,7 @@ public class MainActivity extends Activity {
             } finally {
                 if (connection != null) connection.disconnect();
             }
-        }, "playlist-meta").start();
+        });
     }
 
     private String extractPlaylistMeta(String html, String key) {
