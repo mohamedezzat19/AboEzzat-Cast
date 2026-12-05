@@ -84,6 +84,7 @@ public final class YoutubeDirectExtractor {
                         if (!header.getValue().isEmpty() && header.getValue().get(0) != null
                                 && !header.getValue().get(0).trim().isEmpty()) {
                             streamRequestUserAgent = header.getValue().get(0).trim();
+                            extractionUserAgent.set(header.getValue().get(0).trim());
                         }
                     }
                     for (String value : header.getValue()) builder.addHeader(header.getKey(), value);
