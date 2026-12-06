@@ -1378,6 +1378,53 @@ public class BrowserActivity extends Activity {
                     }
                 }
 
+                // Generic sites may load their real player inside a cross-origin iframe.
+                // Page JavaScript cannot inspect that frame, so arm a page-scoped network
+                // capture key only when the request itself looks like a media/player request.
+                boolean genericNetworkCandidate = false;
+                if (view == activeWebView && isGenericAutoSniffActive()
+                        && !dedicatedSocialPage && !isYouTubePageUrl(requestPageUrl)
+                        && !isDramaLivePage(requestPageUrl) && !isTikTokLivePage(requestPageUrl)
+                        && "GET".equalsIgnoreCase(request.getMethod())) {
+                    Map<String, String> candidateHeaders = request.getRequestHeaders();
+                    String accept = "";
+                    String destination = "";
+                    if (candidateHeaders != null) {
+                        for (Map.Entry<String, String> header : candidateHeaders.entrySet()) {
+                            if (header.getKey() == null) continue;
+                            if ("accept".equalsIgnoreCase(header.getKey())) {
+                                accept = header.getValue() == null ? "" : header.getValue();
+                            } else if ("sec-fetch-dest".equalsIgnoreCase(header.getKey())) {
+                                destination = header.getValue() == null ? "" : header.getValue();
+                            }
+                        }
+                    }
+                    String candidateLower = lowerUrl;
+                    boolean mediaAccept = accept.toLowerCase(Locale.ROOT).contains("video/")
+                            || accept.toLowerCase(Locale.ROOT).contains("application/vnd.apple.mpegurl")
+                            || accept.toLowerCase(Locale.ROOT).contains("application/x-mpegurl")
+                            || accept.toLowerCase(Locale.ROOT).contains("application/dash+xml");
+                    boolean mediaDestination = "video".equalsIgnoreCase(destination);
+                    boolean mediaPath = classifyCapturedMedia(reqUrl) != 0
+                            || candidateLower.matches(".*\\.mp4(?:[?#].*)?$")
+                            || candidateLower.contains("manifest") || candidateLower.contains("playlist")
+                            || candidateLower.contains("master") || candidateLower.contains("videoplayback")
+                            || candidateLower.contains("/stream/") || candidateLower.contains("stream_url=")
+                            || candidateLower.contains("video_url=") || candidateLower.contains("file=")
+                            || candidateLower.contains("source=") || candidateLower.contains("/embed/")
+                            || candidateLower.contains("/player/");
+                    genericNetworkCandidate = mediaAccept || mediaDestination || mediaPath;
+                    if (genericNetworkCandidate && activePlaybackKey.isEmpty()) {
+                        synchronized (BrowserActivity.this) {
+                            if (activePlaybackKey.isEmpty()) {
+                                activePlaybackKey = "generic-network:" + requestPageUrl;
+                                mp4ProbeRequests.clear();
+                                hlsVariantProbeRequests.clear();
+                            }
+                        }
+                    }
+                }
+
                 // Ignore every page/list/thumbnail request until a specific
                 // player has been activated, except for the narrowly-scoped TikTok LIVE
                 // fallback and a verified direct TikTok VOD media request.
@@ -1388,7 +1435,8 @@ public class BrowserActivity extends Activity {
                 // requests include tracking, QoE, SABR and transient transport URLs;
                 // none of those belong in the user's playable-link list.
                 if (!dedicatedSocialPage && !isYouTubePageUrl(requestPageUrl) && view == activeWebView
-                        && (!activePlaybackKey.isEmpty() || tikTokLiveNetworkCapture || tikTokVodDirectMedia)) {
+                        && (!activePlaybackKey.isEmpty() || tikTokLiveNetworkCapture
+                        || tikTokVodDirectMedia || genericNetworkCandidate)) {
                     if (tikTokLiveNetworkCapture && activePlaybackKey.isEmpty()
                             && isTikTokLiveStreamCandidate(reqUrl)) {
                         synchronized (BrowserActivity.this) {
@@ -1412,8 +1460,9 @@ public class BrowserActivity extends Activity {
                                     : "🎬 فيديو";
                             String title = !lastDiscoveredTitle.isEmpty()
                                     ? lastDiscoveredTitle : "فيديو قيد التشغيل";
-                            Map<String, String> playbackHeaders =
-                                    capturePlaybackRequestHeaders(request, reqUrl);
+                            Map<String, String> playbackHeaders = isTikTokCdnVideoUrl(reqUrl)
+                                    ? capturePlaybackRequestHeaders(request, reqUrl)
+                                    : captureGenericRequestHeaders(request, reqUrl);
                             addCapturedMedia(cleanMedia, title, format, lastDiscoveredPoster, type,
                                     playbackHeaders);
 
@@ -1440,7 +1489,8 @@ public class BrowserActivity extends Activity {
                                 }
                             }
                         } else if (lowerUrl.matches(".*\\.mp4(?:[?#].*)?$")) {
-                            probeAndAddMp4(reqUrl, lastDiscoveredTitle, lastDiscoveredPoster);
+                            probeAndAddMp4(reqUrl, lastDiscoveredTitle, lastDiscoveredPoster,
+                                    captureGenericRequestHeaders(request, reqUrl));
                         } else if (dramaLivePlayerActive && "GET".equalsIgnoreCase(request.getMethod())
                                 && (reqUrl.equals(activePlayerFrameUrl)
                                 || lowerUrl.matches(".*(\\.json(?:[?#].*)?|/api/|/get\\.php|/player/|/embed/|/stream/|manifest|playlist|source=|file=).*"))) {
@@ -1456,11 +1506,13 @@ public class BrowserActivity extends Activity {
                                 Map<String, String> headers = request.getRequestHeaders();
                                 String accept = "";
                                 String range = "";
+                                String destination = "";
                                 if (headers != null) {
                                     for (Map.Entry<String, String> header : headers.entrySet()) {
                                         if (header.getKey() == null) continue;
                                         if ("accept".equalsIgnoreCase(header.getKey())) accept = header.getValue() == null ? "" : header.getValue();
                                         if ("range".equalsIgnoreCase(header.getKey())) range = header.getValue() == null ? "" : header.getValue();
+                                        if ("sec-fetch-dest".equalsIgnoreCase(header.getKey())) destination = header.getValue() == null ? "" : header.getValue();
                                     }
                                 }
                                 String requestHints = lowerUrl;
@@ -1469,6 +1521,7 @@ public class BrowserActivity extends Activity {
                                         || accept.toLowerCase(Locale.ROOT).contains("application/x-mpegurl")
                                         || accept.toLowerCase(Locale.ROOT).contains("application/dash+xml");
                                 boolean mediaRange = !range.isEmpty();
+                                boolean mediaDestination = "video".equalsIgnoreCase(destination);
                                 boolean playerEndpoint = requestHints.contains("manifest")
                                         || requestHints.contains("playlist") || requestHints.contains("master")
                                         || requestHints.contains("videoplayback") || requestHints.contains("/stream/")
@@ -1476,8 +1529,9 @@ public class BrowserActivity extends Activity {
                                         || requestHints.contains("file=") || requestHints.contains("source=")
                                         || requestHints.contains("/embed/") || requestHints.contains("/player/");
                                 if ("GET".equalsIgnoreCase(request.getMethod())
-                                        && (mediaAccept || mediaRange || playerEndpoint)) {
-                                    probeUnknownVideoByContentType(reqUrl, lastDiscoveredTitle, lastDiscoveredPoster);
+                                        && (mediaAccept || mediaRange || mediaDestination || playerEndpoint)) {
+                                    probeUnknownVideoByContentType(reqUrl, lastDiscoveredTitle,
+                                            lastDiscoveredPoster, captureGenericRequestHeaders(request, reqUrl));
                                 }
                             } catch (Exception ignored) {}
                         }
@@ -2252,6 +2306,43 @@ public class BrowserActivity extends Activity {
         }
     }
 
+    private Map<String, String> captureGenericRequestHeaders(WebResourceRequest request, String mediaUrl) {
+        Map<String, String> result = new LinkedHashMap<>();
+        try {
+            Map<String, String> source = request == null ? null : request.getRequestHeaders();
+            if (source != null) {
+                for (Map.Entry<String, String> entry : source.entrySet()) {
+                    String key = entry.getKey();
+                    String value = entry.getValue();
+                    if (key == null || value == null || value.isEmpty()) continue;
+                    String lower = key.toLowerCase(Locale.ROOT);
+                    if (("user-agent".equals(lower) || "referer".equals(lower) || "origin".equals(lower)
+                            || "accept".equals(lower) || "accept-language".equals(lower)
+                            || "sec-fetch-site".equals(lower) || "sec-fetch-mode".equals(lower)
+                            || "sec-fetch-dest".equals(lower) || "sec-ch-ua".equals(lower)
+                            || "sec-ch-ua-mobile".equals(lower) || "sec-ch-ua-platform".equals(lower))
+                            && value.length() <= 2048 && value.indexOf('\r') < 0 && value.indexOf('\n') < 0) {
+                        result.put(lower, value);
+                    }
+                }
+            }
+            if (!result.containsKey("user-agent") && activeWebView != null) {
+                String ua = activeWebView.getSettings().getUserAgentString();
+                if (ua != null && !ua.trim().isEmpty()) result.put("user-agent", ua);
+            }
+            if (!result.containsKey("referer") && activePageUrl != null && !activePageUrl.isEmpty()) {
+                result.put("referer", activePageUrl);
+            }
+            if (!result.containsKey("origin") && activePageUrl != null && !activePageUrl.isEmpty()) {
+                Uri page = Uri.parse(activePageUrl);
+                if (page.getScheme() != null && page.getHost() != null) {
+                    result.put("origin", page.getScheme() + "://" + page.getHost());
+                }
+            }
+        } catch (Exception ignored) {}
+        return result;
+    }
+
     private java.util.Map<String, String> capturePlaybackRequestHeaders(WebResourceRequest request, String mediaUrl) {
         java.util.Map<String, String> result = new java.util.LinkedHashMap<>();
         if (request == null || !isTikTokCdnVideoUrl(mediaUrl)) return result;
@@ -2664,20 +2755,27 @@ public class BrowserActivity extends Activity {
     }
 
     private void probeAndAddMp4(final String mediaUrl, final String title, final String posterUrl) {
+        probeAndAddMp4(mediaUrl, title, posterUrl, null);
+    }
+
+    private void probeAndAddMp4(final String mediaUrl, final String title, final String posterUrl,
+                                Map<String, String> requestHeaders) {
         if (mediaUrl == null || isBlockedAdUrl(mediaUrl) || activePlaybackKey.isEmpty()
                 || !addBoundedProbeRequest(mp4ProbeRequests, mediaUrl)) return;
         final String captureKey = activePlaybackKey;
+        final Map<String, String> headers = requestHeaders == null
+                ? new LinkedHashMap<>() : new LinkedHashMap<>(requestHeaders);
         AsyncTask.execute(() -> {
             if (!isSafePublicHttpUrl(mediaUrl)) {
                 Log.w(TAG, "Blocked media probe to a non-public host");
                 return;
             }
-            int type = Mp4TrackInspector.inspect(mediaUrl);
+            int type = Mp4TrackInspector.inspect(mediaUrl, headers);
             if (type == 0 || !captureKey.equals(activePlaybackKey)) return;
             String clean = mediaUrl.replaceAll("&bytestart=\\d+", "")
                     .replaceAll("&byteend=\\d+", "");
             String label = type == 2 ? "🎵 مسار صوت (تم فحص MP4)" : "🎬 مسار فيديو (تم فحص MP4)";
-            addCapturedMedia(clean, title, label, posterUrl, type);
+            addCapturedMedia(clean, title, label, posterUrl, type, headers);
         });
     }
 
@@ -2771,6 +2869,11 @@ public class BrowserActivity extends Activity {
     // Active HTML5 video elements sometimes use extension-less CDN URLs.
     // Confirm the response MIME type before offering such a URL to the user.
     private void probeUnknownVideoByContentType(final String mediaUrl, final String title, final String posterUrl) {
+        probeUnknownVideoByContentType(mediaUrl, title, posterUrl, null);
+    }
+
+    private void probeUnknownVideoByContentType(final String mediaUrl, final String title,
+                                                final String posterUrl, Map<String, String> requestHeaders) {
         if (mediaUrl == null || isBlockedAdUrl(mediaUrl) || !mediaUrl.startsWith("http")
                 || activePlaybackKey.isEmpty()
                 || !addBoundedProbeRequest(mp4ProbeRequests, "mime:" + mediaUrl)) return;
@@ -2791,10 +2894,29 @@ public class BrowserActivity extends Activity {
                 connection.setRequestMethod("GET");
                 connection.setRequestProperty("Range", "bytes=0-1");
                 connection.setRequestProperty("Accept", "video/*,application/vnd.apple.mpegurl,application/x-mpegURL,application/dash+xml,*/*;q=0.5");
-                connection.setRequestProperty("User-Agent", WebSettings.getDefaultUserAgent(BrowserActivity.this));
+                Map<String, String> headers = requestHeaders == null
+                        ? new LinkedHashMap<>() : new LinkedHashMap<>(requestHeaders);
+                if (!headers.containsKey("user-agent")) {
+                    String ua = activeWebView == null ? WebSettings.getDefaultUserAgent(BrowserActivity.this)
+                            : activeWebView.getSettings().getUserAgentString();
+                    if (ua != null && !ua.trim().isEmpty()) headers.put("user-agent", ua);
+                }
+                if (!headers.containsKey("referer") && activePageUrl != null && !activePageUrl.isEmpty()) {
+                    headers.put("referer", activePageUrl);
+                }
                 String cookie = CookieManager.getInstance().getCookie(mediaUrl);
-                if (cookie != null && !cookie.isEmpty()) connection.setRequestProperty("Cookie", cookie);
-                if (activePageUrl != null && !activePageUrl.isEmpty()) connection.setRequestProperty("Referer", activePageUrl);
+                if (cookie != null && !cookie.isEmpty() && cookie.length() <= 8192) {
+                    connection.setRequestProperty("Cookie", cookie);
+                }
+                for (Map.Entry<String, String> header : headers.entrySet()) {
+                    String key = header.getKey(), value = header.getValue();
+                    if (key == null || value == null || value.isEmpty() || value.length() > 2048
+                            || value.indexOf('\r') >= 0 || value.indexOf('\n') >= 0) continue;
+                    if ("user-agent".equalsIgnoreCase(key) || "referer".equalsIgnoreCase(key)
+                            || "origin".equalsIgnoreCase(key) || "accept-language".equalsIgnoreCase(key)) {
+                        connection.setRequestProperty(key, value);
+                    }
+                }
                 int status = connection.getResponseCode();
                 String mime = connection.getContentType();
                 if (status >= 200 && status < 300 && mime != null) {
@@ -2805,7 +2927,7 @@ public class BrowserActivity extends Activity {
                         String clean = mediaUrl.replaceAll("&bytestart=\\d+", "").replaceAll("&byteend=\\d+", "");
                         addCapturedMedia(clean, title == null || title.trim().isEmpty() ? "فيديو قيد التشغيل" : title.trim(),
                                 type.contains("mpegurl") ? "📡 بث مباشر - m3u8" : type.contains("dash") ? "🎬 فيديو DASH" : "🎬 فيديو (تم فحص نوع الاستجابة)",
-                                posterUrl, mediaType);
+                                posterUrl, mediaType, headers);
                     }
                 }
             } catch (Exception e) {

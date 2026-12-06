@@ -15,10 +15,28 @@ final class Mp4TrackInspector {
      * audio-only, or 0 when the track layout could not be determined.
      */
     static int inspect(String url) {
+        return inspect(url, null);
+    }
+
+    static int inspect(String url, Map<String, String> requestHeaders) {
         MediaExtractor extractor = new MediaExtractor();
         try {
             Map<String, String> headers = new HashMap<>();
-            headers.put("User-Agent", "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 Chrome/122.0.0.0 Mobile Safari/537.36");
+            if (requestHeaders != null) {
+                for (Map.Entry<String, String> entry : requestHeaders.entrySet()) {
+                    String key = entry.getKey();
+                    String value = entry.getValue();
+                    if (key == null || value == null || value.isEmpty() || value.length() > 2048
+                            || value.indexOf('\r') >= 0 || value.indexOf('\n') >= 0) continue;
+                    String lower = key.toLowerCase(java.util.Locale.ROOT);
+                    if ("user-agent".equals(lower) || "referer".equals(lower)
+                            || "origin".equals(lower) || "accept".equals(lower)
+                            || "accept-language".equals(lower)) headers.put(key, value);
+                }
+            }
+            if (!headers.containsKey("User-Agent") && !headers.containsKey("user-agent")) {
+                headers.put("User-Agent", "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 Chrome/122.0.0.0 Mobile Safari/537.36");
+            }
             extractor.setDataSource(url, headers);
             boolean hasVideo = false;
             boolean hasAudio = false;
