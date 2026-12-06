@@ -1506,11 +1506,13 @@ public class BrowserActivity extends Activity {
                                 Map<String, String> headers = request.getRequestHeaders();
                                 String accept = "";
                                 String range = "";
+                                String destination = "";
                                 if (headers != null) {
                                     for (Map.Entry<String, String> header : headers.entrySet()) {
                                         if (header.getKey() == null) continue;
                                         if ("accept".equalsIgnoreCase(header.getKey())) accept = header.getValue() == null ? "" : header.getValue();
                                         if ("range".equalsIgnoreCase(header.getKey())) range = header.getValue() == null ? "" : header.getValue();
+                                        if ("sec-fetch-dest".equalsIgnoreCase(header.getKey())) destination = header.getValue() == null ? "" : header.getValue();
                                     }
                                 }
                                 String requestHints = lowerUrl;
@@ -1519,6 +1521,7 @@ public class BrowserActivity extends Activity {
                                         || accept.toLowerCase(Locale.ROOT).contains("application/x-mpegurl")
                                         || accept.toLowerCase(Locale.ROOT).contains("application/dash+xml");
                                 boolean mediaRange = !range.isEmpty();
+                                boolean mediaDestination = "video".equalsIgnoreCase(destination);
                                 boolean playerEndpoint = requestHints.contains("manifest")
                                         || requestHints.contains("playlist") || requestHints.contains("master")
                                         || requestHints.contains("videoplayback") || requestHints.contains("/stream/")
@@ -1526,7 +1529,7 @@ public class BrowserActivity extends Activity {
                                         || requestHints.contains("file=") || requestHints.contains("source=")
                                         || requestHints.contains("/embed/") || requestHints.contains("/player/");
                                 if ("GET".equalsIgnoreCase(request.getMethod())
-                                        && (mediaAccept || mediaRange || playerEndpoint)) {
+                                        && (mediaAccept || mediaRange || mediaDestination || playerEndpoint)) {
                                     probeUnknownVideoByContentType(reqUrl, lastDiscoveredTitle,
                                             lastDiscoveredPoster, captureGenericRequestHeaders(request, reqUrl));
                                 }
