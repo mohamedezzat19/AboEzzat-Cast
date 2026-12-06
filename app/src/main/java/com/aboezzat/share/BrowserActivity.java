@@ -2313,7 +2313,7 @@ public class BrowserActivity extends Activity {
                             || "sec-fetch-site".equals(lower) || "sec-fetch-mode".equals(lower)
                             || "sec-fetch-dest".equals(lower) || "sec-ch-ua".equals(lower)
                             || "sec-ch-ua-mobile".equals(lower) || "sec-ch-ua-platform".equals(lower))
-                            && value.length() <= 2048 && !value.indexOf('\r') >= 0 && !value.indexOf('\n') >= 0) {
+                            && value.length() <= 2048 && value.indexOf('\r') < 0 && value.indexOf('\n') < 0) {
                         result.put(lower, value);
                     }
                 }
