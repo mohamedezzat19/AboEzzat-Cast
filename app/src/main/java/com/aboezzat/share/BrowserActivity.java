@@ -1384,6 +1384,7 @@ public class BrowserActivity extends Activity {
                 boolean genericNetworkCandidate = false;
                 if (view == activeWebView && isGenericAutoSniffActive()
                         && !dedicatedSocialPage && !isYouTubePageUrl(requestPageUrl)
+                        && !isDramaLivePage(requestPageUrl) && !isTikTokLivePage(requestPageUrl)
                         && "GET".equalsIgnoreCase(request.getMethod())) {
                     Map<String, String> candidateHeaders = request.getRequestHeaders();
                     String accept = "";
