@@ -3942,7 +3942,7 @@ public class BrowserActivity extends Activity {
                     if (which == 0) {
                         mergeAndCastToTv();
                     } else if (which == 1) {
-                        castToTv(media.url, media.pairedAudioUrl, media.requestHeaders, media.maxVideoHeight);
+                        castToTv(media.url, null, media.requestHeaders, media.maxVideoHeight);
                     } else if (which == 2) {
                         // This row action must download this exact media URL.
                         // The bulk-download button below is the only action that
@@ -3992,14 +3992,20 @@ public class BrowserActivity extends Activity {
         if (youtubePage == null && isTikTokCdnVideoUrl(videoUrl) && isTikTokPageUrl(activePageUrl)) {
             tiktokSourcePage = activePageUrl;
         }
-        // The extracted googlevideo URLs were resolved with NewPipe's Firefox
-        // fallback UA. The Receiver must use the same UA for both video and
-        // companion audio requests; sending the unrelated WebView UA can yield
-        // HTTP 403 even though the extracted URLs are valid.
-        headers.put("user-agent", youtubePage != null
-                ? YoutubeDirectExtractor.getStreamUserAgent()
-                : WebSettings.getDefaultUserAgent(this));
-        headers.put("accept-language", "ar-EG,ar;q=0.9,en-US;q=0.8");
+        // Generic HLS links must reach Receiver with the same request context as
+        // a manually shared URL. Receiver supplies its own neutral HLS User-Agent
+        // and Accept defaults; do not invent browser Referer/Origin/UA headers here.
+        // YouTube and TikTok keep their provider-specific request identities.
+        boolean genericHls = youtubePage == null && !isTikTokCdnVideoUrl(videoUrl)
+                && isHlsManifestUrl(videoUrl);
+        if (!genericHls) {
+            // The extracted googlevideo URLs were resolved with NewPipe's Firefox
+            // fallback UA. Receiver must use the same UA for video and companion audio.
+            headers.put("user-agent", youtubePage != null
+                    ? YoutubeDirectExtractor.getStreamUserAgent()
+                    : WebSettings.getDefaultUserAgent(this));
+            headers.put("accept-language", "ar-EG,ar;q=0.9,en-US;q=0.8");
+        }
         // TikTok signed CDN URLs must be replayed with the browser request context
         // that fetched the resource, not a newly invented generic Referer.
         if (isTikTokCdnVideoUrl(videoUrl) && capturedHeaders != null) {
@@ -4023,7 +4029,8 @@ public class BrowserActivity extends Activity {
         WebView current = getCurrentWebView();
         String referer = youtubePage;
         if (referer == null && current != null) referer = current.getUrl();
-        if (referer != null && (referer.startsWith("http://") || referer.startsWith("https://"))) {
+        if (!genericHls && referer != null
+                && (referer.startsWith("http://") || referer.startsWith("https://"))) {
             // Preserve the exact TikTok media-request Referer/Origin captured from WebView.
             // The current page URL is only a fallback for sources without captured headers.
             if (!isTikTokCdnVideoUrl(videoUrl) || !headers.has("referer")) {
