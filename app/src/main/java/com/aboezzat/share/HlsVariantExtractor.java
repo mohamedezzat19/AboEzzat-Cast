@@ -41,6 +41,8 @@ public final class HlsVariantExtractor {
         try {
             URI base = new URI(manifestUrl);
             if (!isPublicHttp(base)) return Collections.emptyList();
+            final String originalHost = base.getHost();
+            final boolean originalHttps = "https".equalsIgnoreCase(base.getScheme());
 
             // Some HLS providers redirect a signed master playlist to a CDN.
             // Follow a small, validated redirect chain instead of treating the
@@ -59,11 +61,11 @@ public final class HlsVariantExtractor {
                         String key = entry.getKey();
                         String value = entry.getValue();
                         if (key == null || value == null || value.isEmpty() || value.length() > 8192
-                                || value.indexOf('\\r') >= 0 || value.indexOf('\\n') >= 0) continue;
+                                || value.indexOf('\r') >= 0 || value.indexOf('\n') >= 0) continue;
                         String lower = key.toLowerCase(Locale.ROOT);
                         if ("user-agent".equals(lower) || "referer".equals(lower) || "origin".equals(lower)
-                                || "cookie".equals(lower) || "accept-language".equals(lower)
-                                || "accept".equals(lower)) {
+                                || ("cookie".equals(lower) && originalHost.equalsIgnoreCase(base.getHost()))
+                                || "accept-language".equals(lower) || "accept".equals(lower)) {
                             connection.setRequestProperty(key, value);
                         }
                     }
@@ -78,14 +80,17 @@ public final class HlsVariantExtractor {
                     connection = null;
                     if (location == null || redirect == 5) return Collections.emptyList();
                     URI next = base.resolve(location);
-                    if (!isPublicHttp(next)) return Collections.emptyList();
+                    if (!isPublicHttp(next) || (originalHttps && !"https".equalsIgnoreCase(next.getScheme()))) {
+                        return Collections.emptyList();
+                    }
                     base = next;
                     continue;
                 }
                 break;
             }
             if (status != HttpURLConnection.HTTP_OK || connection == null) return Collections.emptyList();
-            String type = connection.getContentType();            if (type != null && !(type.toLowerCase(Locale.ROOT).contains("mpegurl")
+            String type = connection.getContentType();
+            if (type != null && !(type.toLowerCase(Locale.ROOT).contains("mpegurl")
                     || type.toLowerCase(Locale.ROOT).contains("vnd.apple"))) return Collections.emptyList();
             input = connection.getInputStream();
             ByteArrayOutputStream output = new ByteArrayOutputStream();
@@ -162,8 +167,8 @@ public final class HlsVariantExtractor {
                             || (a == 192 && (b == 0 || b == 168))
                             || (a == 198 && (b == 18 || b == 19))) return false;
                 } else if (bytes.length == 16
-                        && ((bytes[0] & 0xfe) == 0xfc
-                        || ((bytes[0] & 255) == 0xfe && (bytes[1] & 0xc0) == 0x80)) {
+                        && (((bytes[0] & 0xfe) == 0xfc)
+                        || ((bytes[0] & 255) == 0xfe && (bytes[1] & 0xc0) == 0x80))) {
                     return false;
                 }
             }
