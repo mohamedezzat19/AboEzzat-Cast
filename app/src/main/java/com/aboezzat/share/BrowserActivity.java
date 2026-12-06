@@ -1388,11 +1388,14 @@ public class BrowserActivity extends Activity {
                         && "GET".equalsIgnoreCase(request.getMethod())) {
                     Map<String, String> candidateHeaders = request.getRequestHeaders();
                     String accept = "";
+                    String destination = "";
                     if (candidateHeaders != null) {
                         for (Map.Entry<String, String> header : candidateHeaders.entrySet()) {
-                            if (header.getKey() != null && "accept".equalsIgnoreCase(header.getKey())) {
+                            if (header.getKey() == null) continue;
+                            if ("accept".equalsIgnoreCase(header.getKey())) {
                                 accept = header.getValue() == null ? "" : header.getValue();
-                                break;
+                            } else if ("sec-fetch-dest".equalsIgnoreCase(header.getKey())) {
+                                destination = header.getValue() == null ? "" : header.getValue();
                             }
                         }
                     }
@@ -1401,6 +1404,7 @@ public class BrowserActivity extends Activity {
                             || accept.toLowerCase(Locale.ROOT).contains("application/vnd.apple.mpegurl")
                             || accept.toLowerCase(Locale.ROOT).contains("application/x-mpegurl")
                             || accept.toLowerCase(Locale.ROOT).contains("application/dash+xml");
+                    boolean mediaDestination = "video".equalsIgnoreCase(destination);
                     boolean mediaPath = classifyCapturedMedia(reqUrl) != 0
                             || candidateLower.matches(".*\\.mp4(?:[?#].*)?$")
                             || candidateLower.contains("manifest") || candidateLower.contains("playlist")
@@ -1409,7 +1413,7 @@ public class BrowserActivity extends Activity {
                             || candidateLower.contains("video_url=") || candidateLower.contains("file=")
                             || candidateLower.contains("source=") || candidateLower.contains("/embed/")
                             || candidateLower.contains("/player/");
-                    genericNetworkCandidate = mediaAccept || mediaPath;
+                    genericNetworkCandidate = mediaAccept || mediaDestination || mediaPath;
                     if (genericNetworkCandidate && activePlaybackKey.isEmpty()) {
                         synchronized (BrowserActivity.this) {
                             if (activePlaybackKey.isEmpty()) {
