@@ -4025,21 +4025,23 @@ public class BrowserActivity extends Activity {
                     : WebSettings.getDefaultUserAgent(this));
             headers.put("accept-language", "ar-EG,ar;q=0.9,en-US;q=0.8");
         }
-        // TikTok signed CDN URLs must be replayed with the browser request context
-        // that fetched the resource, not a newly invented generic Referer.
-        if (isTikTokCdnVideoUrl(videoUrl) && capturedHeaders != null) {
+        // Replay the browser request context for generic media as well as TikTok.
+        // Protected HLS URLs may require the original Referer, Origin, Cookie, or User-Agent.
+        // Keep YouTube's separately resolved stream identity untouched.
+        if (youtubePage == null && capturedHeaders != null) {
             for (java.util.Map.Entry<String, String> entry : capturedHeaders.entrySet()) {
                 String key = entry.getKey();
                 String value = entry.getValue();
                 if (key == null || value == null || value.isEmpty()) continue;
                 String lower = key.toLowerCase(Locale.ROOT);
-                if (("user-agent".equals(lower) || "referer".equals(lower) || "origin".equals(lower)
-                        || "accept".equals(lower) || "accept-language".equals(lower) || "cookie".equals(lower)
-                        || "sec-fetch-site".equals(lower) || "sec-fetch-mode".equals(lower)
-                        || "sec-fetch-dest".equals(lower) || "sec-ch-ua".equals(lower)
-                        || "sec-ch-ua-mobile".equals(lower) || "sec-ch-ua-platform".equals(lower)
-                        || "priority".equals(lower))
-                        && value.length() <= ("cookie".equals(lower) ? 8192 : 2048)
+                boolean allowedHeader = "user-agent".equals(lower) || "referer".equals(lower)
+                        || "origin".equals(lower) || "accept".equals(lower)
+                        || "accept-language".equals(lower) || "sec-fetch-site".equals(lower)
+                        || "sec-fetch-mode".equals(lower) || "sec-fetch-dest".equals(lower)
+                        || "sec-ch-ua".equals(lower) || "sec-ch-ua-mobile".equals(lower)
+                        || "sec-ch-ua-platform".equals(lower) || "priority".equals(lower)
+                        || ("cookie".equals(lower) && isTikTokCdnVideoUrl(videoUrl));
+                if (allowedHeader && value.length() <= ("cookie".equals(lower) ? 8192 : 2048)
                         && !value.contains("\r") && !value.contains("\n")) {
                     headers.put(lower, value);
                 }
@@ -4062,8 +4064,8 @@ public class BrowserActivity extends Activity {
                 } catch (Exception ignored) {}
             }
         }
-        // TikTok's page-scoped session cookie may not be attached to the CDN host.
-        // Forward the WebView page cookie as a local Receiver request header, without logging it.
+        // Preserve the existing TikTok page-scoped cookie behavior; do not add
+        // generic media cookies because redirects may cross to another host.
         if (tiktokSourcePage != null && !headers.has("cookie")) {
             try {
                 String pageCookie = CookieManager.getInstance().getCookie(tiktokSourcePage);
