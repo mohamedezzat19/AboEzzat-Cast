@@ -27,7 +27,7 @@ final class Mp4TrackInspector {
                     String key = entry.getKey();
                     String value = entry.getValue();
                     if (key == null || value == null || value.isEmpty() || value.length() > 2048
-                            || value.contains("\\r") || value.contains("\\n")) continue;
+                            || value.indexOf('\r') >= 0 || value.indexOf('\n') >= 0) continue;
                     String lower = key.toLowerCase(java.util.Locale.ROOT);
                     if ("user-agent".equals(lower) || "referer".equals(lower)
                             || "origin".equals(lower) || "accept".equals(lower)
