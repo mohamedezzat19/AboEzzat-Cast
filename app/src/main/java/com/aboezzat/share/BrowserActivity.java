@@ -174,6 +174,8 @@ public class BrowserActivity extends Activity {
     private String lastDiscoveredTitle = "";
     // Only capture resources after the user activates a visible video player.
     private volatile String activePlaybackKey = "";
+    // Tracks the host serving the active generic HLS/DASH master so switching servers invalidates old links.
+    private volatile String genericNetworkManifestHost = "";
     // Drama Live uses an isolated player frame; remember only the frame the user focused.
     private volatile String activePlayerFrameUrl = "";
     private volatile long activePlayerFrameActivatedAtMs = 0L;
@@ -1414,8 +1416,24 @@ public class BrowserActivity extends Activity {
                             || candidateLower.contains("source=") || candidateLower.contains("/embed/")
                             || candidateLower.contains("/player/");
                     genericNetworkCandidate = mediaAccept || mediaDestination || mediaPath;
-                    if (genericNetworkCandidate && activePlaybackKey.isEmpty()) {
+                    if (genericNetworkCandidate) {
+                        boolean manifestCandidate = isHlsManifestUrl(reqUrl) || isDashManifestUrl(reqUrl);
+                        String candidateHost = Uri.parse(reqUrl).getHost();
                         synchronized (BrowserActivity.this) {
+                            // Server buttons often replace only a cross-origin iframe, not the
+                            // top-level page. In that case onPageStarted is not called and the
+                            // old capture key/list would otherwise survive the server switch.
+                            if (manifestCandidate && candidateHost != null
+                                    && !candidateHost.trim().isEmpty()) {
+                                if (!genericNetworkManifestHost.isEmpty()
+                                        && !genericNetworkManifestHost.equalsIgnoreCase(candidateHost)) {
+                                    activePlaybackKey = "generic-network:" + requestPageUrl + "|" + candidateHost;
+                                    clearCapturedMedia();
+                                    mp4ProbeRequests.clear();
+                                    hlsVariantProbeRequests.clear();
+                                }
+                                genericNetworkManifestHost = candidateHost;
+                            }
                             if (activePlaybackKey.isEmpty()) {
                                 activePlaybackKey = "generic-network:" + requestPageUrl;
                                 mp4ProbeRequests.clear();
@@ -1552,6 +1570,7 @@ public class BrowserActivity extends Activity {
                 navigationStartedAt.put(view, System.currentTimeMillis());
                 if (view == activeWebView) {
                     activePageUrl = loadedUrl == null ? "" : loadedUrl;
+                    genericNetworkManifestHost = "";
                     String nextYouTubePage = canonicalYouTubeWatchUrl(loadedUrl);
                     activeYouTubeWatchUrl = nextYouTubePage == null ? "" : nextYouTubePage;
                     // A real page load (including reloading the same video) starts a

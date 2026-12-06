@@ -3,6 +3,7 @@ package com.aboezzat.share;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
+import java.net.InetAddress;
 import java.net.URI;
 import java.net.URL;
 import java.util.ArrayList;
@@ -39,29 +40,55 @@ public final class HlsVariantExtractor {
         InputStream input = null;
         try {
             URI base = new URI(manifestUrl);
-            if (!isHttp(base) || base.getHost() == null || base.getUserInfo() != null) return Collections.emptyList();
-            connection = (HttpURLConnection) new URL(manifestUrl).openConnection();
-            connection.setInstanceFollowRedirects(false);
-            connection.setConnectTimeout(7000);
-            connection.setReadTimeout(7000);
-            connection.setRequestMethod("GET");
-            connection.setRequestProperty("Accept", "application/vnd.apple.mpegurl,application/x-mpegURL,*/*");
-            if (headers != null) {
-                for (Map.Entry<String, String> entry : headers.entrySet()) {
-                    String key = entry.getKey();
-                    String value = entry.getValue();
-                    if (key == null || value == null || value.isEmpty() || value.length() > 8192
-                            || value.indexOf('\r') >= 0 || value.indexOf('\n') >= 0) continue;
-                    String lower = key.toLowerCase(Locale.ROOT);
-                    if ("user-agent".equals(lower) || "referer".equals(lower) || "origin".equals(lower)
-                            || "cookie".equals(lower) || "accept-language".equals(lower)
-                            || "accept".equals(lower)) {
-                        connection.setRequestProperty(key, value);
+            if (!isPublicHttp(base)) return Collections.emptyList();
+            final String originalHost = base.getHost();
+            final boolean originalHttps = "https".equalsIgnoreCase(base.getScheme());
+
+            // Some HLS providers redirect a signed master playlist to a CDN.
+            // Follow a small, validated redirect chain instead of treating the
+            // initial 302/307 as an unplayable manifest.
+            int status = -1;
+            for (int redirect = 0; redirect <= 5; redirect++) {
+                if (!isPublicHttp(base)) return Collections.emptyList();
+                connection = (HttpURLConnection) new URL(base.toString()).openConnection();
+                connection.setInstanceFollowRedirects(false);
+                connection.setConnectTimeout(7000);
+                connection.setReadTimeout(7000);
+                connection.setRequestMethod("GET");
+                connection.setRequestProperty("Accept", "application/vnd.apple.mpegurl,application/x-mpegURL,*/*");
+                if (headers != null) {
+                    for (Map.Entry<String, String> entry : headers.entrySet()) {
+                        String key = entry.getKey();
+                        String value = entry.getValue();
+                        if (key == null || value == null || value.isEmpty() || value.length() > 8192
+                                || value.indexOf('\r') >= 0 || value.indexOf('\n') >= 0) continue;
+                        String lower = key.toLowerCase(Locale.ROOT);
+                        if ("user-agent".equals(lower) || "referer".equals(lower) || "origin".equals(lower)
+                                || ("cookie".equals(lower) && originalHost.equalsIgnoreCase(base.getHost()))
+                                || "accept-language".equals(lower) || "accept".equals(lower)) {
+                            connection.setRequestProperty(key, value);
+                        }
                     }
                 }
+                status = connection.getResponseCode();
+                if (status == HttpURLConnection.HTTP_MOVED_PERM
+                        || status == HttpURLConnection.HTTP_MOVED_TEMP
+                        || status == HttpURLConnection.HTTP_SEE_OTHER
+                        || status == 307 || status == 308) {
+                    String location = connection.getHeaderField("Location");
+                    connection.disconnect();
+                    connection = null;
+                    if (location == null || redirect == 5) return Collections.emptyList();
+                    URI next = base.resolve(location);
+                    if (!isPublicHttp(next) || (originalHttps && !"https".equalsIgnoreCase(next.getScheme()))) {
+                        return Collections.emptyList();
+                    }
+                    base = next;
+                    continue;
+                }
+                break;
             }
-            int status = connection.getResponseCode();
-            if (status != HttpURLConnection.HTTP_OK) return Collections.emptyList();
+            if (status != HttpURLConnection.HTTP_OK || connection == null) return Collections.emptyList();
             String type = connection.getContentType();
             if (type != null && !(type.toLowerCase(Locale.ROOT).contains("mpegurl")
                     || type.toLowerCase(Locale.ROOT).contains("vnd.apple"))) return Collections.emptyList();
@@ -119,5 +146,35 @@ public final class HlsVariantExtractor {
     private static boolean isHttp(URI uri) {
         String scheme = uri.getScheme();
         return "http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme);
+    }
+
+    private static boolean isPublicHttp(URI uri) {
+        if (uri == null || !isHttp(uri) || uri.getHost() == null || uri.getUserInfo() != null) return false;
+        try {
+            InetAddress[] addresses = InetAddress.getAllByName(uri.getHost());
+            if (addresses == null || addresses.length == 0) return false;
+            for (InetAddress address : addresses) {
+                if (address.isAnyLocalAddress() || address.isLoopbackAddress()
+                        || address.isLinkLocalAddress() || address.isSiteLocalAddress()
+                        || address.isMulticastAddress()) return false;
+                byte[] bytes = address.getAddress();
+                if (bytes.length == 4) {
+                    int a = bytes[0] & 255, b = bytes[1] & 255;
+                    if (a == 0 || a == 10 || a == 127 || a >= 224
+                            || (a == 100 && b >= 64 && b <= 127)
+                            || (a == 169 && b == 254)
+                            || (a == 172 && b >= 16 && b <= 31)
+                            || (a == 192 && (b == 0 || b == 168))
+                            || (a == 198 && (b == 18 || b == 19))) return false;
+                } else if (bytes.length == 16
+                        && (((bytes[0] & 0xfe) == 0xfc)
+                        || ((bytes[0] & 255) == 0xfe && (bytes[1] & 0xc0) == 0x80))) {
+                    return false;
+                }
+            }
+            return true;
+        } catch (Exception ignored) {
+            return false;
+        }
     }
 }
