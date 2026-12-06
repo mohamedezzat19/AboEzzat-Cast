@@ -404,7 +404,18 @@ public class ShareActivity extends Activity {
             return;
         }
 
-        startPlatformSniffer(url, "generic");
+        // Unknown movie sites need the visible browser so the user can start the
+        // actual player. The hidden one-shot sniffer could send the first incidental
+        // MP4 request (preview/ad) before the real playback URL was requested.
+        Intent browserIntent = new Intent(this, BrowserActivity.class);
+        browserIntent.setAction(Intent.ACTION_VIEW);
+        browserIntent.setData(Uri.parse(url));
+        try {
+            startActivity(browserIntent);
+        } catch (Exception error) {
+            Toast.makeText(this, "تعذر فتح الرابط في متصفح أبو عزت كاست", Toast.LENGTH_LONG).show();
+        }
+        finish();
     }
 
     private boolean isSwiftDataDramaLiveUrl(String value) {
