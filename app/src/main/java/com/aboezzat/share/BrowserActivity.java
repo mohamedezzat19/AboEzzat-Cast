@@ -4025,9 +4025,10 @@ public class BrowserActivity extends Activity {
                     : WebSettings.getDefaultUserAgent(this));
             headers.put("accept-language", "ar-EG,ar;q=0.9,en-US;q=0.8");
         }
-        // TikTok signed CDN URLs must be replayed with the browser request context
-        // that fetched the resource, not a newly invented generic Referer.
-        if (isTikTokCdnVideoUrl(videoUrl) && capturedHeaders != null) {
+        // Replay the browser request context for generic media as well as TikTok.
+        // Protected HLS URLs may require the original Referer, Origin, Cookie, or User-Agent.
+        // Keep YouTube's separately resolved stream identity untouched.
+        if (youtubePage == null && capturedHeaders != null) {
             for (java.util.Map.Entry<String, String> entry : capturedHeaders.entrySet()) {
                 String key = entry.getKey();
                 String value = entry.getValue();
@@ -4040,38 +4041,10 @@ public class BrowserActivity extends Activity {
                         || "sec-ch-ua-mobile".equals(lower) || "sec-ch-ua-platform".equals(lower)
                         || "priority".equals(lower))
                         && value.length() <= ("cookie".equals(lower) ? 8192 : 2048)
-                        && !value.contains("\r") && !value.contains("\n")) {
+                        && !value.contains("\\r") && !value.contains("\\n")) {
                     headers.put(lower, value);
                 }
             }
-        }
-        WebView current = getCurrentWebView();
-        String referer = youtubePage;
-        if (referer == null && current != null) referer = current.getUrl();
-        if (!genericHls && referer != null
-                && (referer.startsWith("http://") || referer.startsWith("https://"))) {
-            // Preserve the exact TikTok media-request Referer/Origin captured from WebView.
-            // The current page URL is only a fallback for sources without captured headers.
-            if (!isTikTokCdnVideoUrl(videoUrl) || !headers.has("referer")) {
-                headers.put("referer", referer);
-            }
-            if (!isTikTokCdnVideoUrl(videoUrl) || !headers.has("origin")) {
-                try {
-                    Uri refUri = Uri.parse(referer);
-                    headers.put("origin", refUri.getScheme() + "://" + refUri.getHost());
-                } catch (Exception ignored) {}
-            }
-        }
-        // TikTok's page-scoped session cookie may not be attached to the CDN host.
-        // Forward the WebView page cookie as a local Receiver request header, without logging it.
-        if (tiktokSourcePage != null && !headers.has("cookie")) {
-            try {
-                String pageCookie = CookieManager.getInstance().getCookie(tiktokSourcePage);
-                if (pageCookie != null && !pageCookie.isEmpty() && pageCookie.length() <= 8192
-                        && !pageCookie.contains("\r") && !pageCookie.contains("\n")) {
-                    headers.put("cookie", pageCookie);
-                }
-            } catch (Exception ignored) {}
         }
         if (youtubePage != null) payload.put("sourceUrl", youtubePage);
         else if (tiktokSourcePage != null) payload.put("sourceUrl", tiktokSourcePage);
