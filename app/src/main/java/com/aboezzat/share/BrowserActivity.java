@@ -2313,7 +2313,7 @@ public class BrowserActivity extends Activity {
                             || "sec-fetch-site".equals(lower) || "sec-fetch-mode".equals(lower)
                             || "sec-fetch-dest".equals(lower) || "sec-ch-ua".equals(lower)
                             || "sec-ch-ua-mobile".equals(lower) || "sec-ch-ua-platform".equals(lower))
-                            && value.length() <= 2048 && !value.contains("\\r") && !value.contains("\\n")) {
+                            && value.length() <= 2048 && !value.indexOf('\r') >= 0 && !value.indexOf('\n') >= 0) {
                         result.put(lower, value);
                     }
                 }
@@ -2903,7 +2903,7 @@ public class BrowserActivity extends Activity {
                 for (Map.Entry<String, String> header : headers.entrySet()) {
                     String key = header.getKey(), value = header.getValue();
                     if (key == null || value == null || value.isEmpty() || value.length() > 2048
-                            || value.contains("\\r") || value.contains("\\n")) continue;
+                            || value.indexOf('\r') >= 0 || value.indexOf('\n') >= 0) continue;
                     if ("user-agent".equalsIgnoreCase(key) || "referer".equalsIgnoreCase(key)
                             || "origin".equalsIgnoreCase(key) || "accept-language".equalsIgnoreCase(key)) {
                         connection.setRequestProperty(key, value);
