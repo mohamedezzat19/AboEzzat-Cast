@@ -699,6 +699,9 @@ public class ShareActivity extends Activity {
         isCaptured = false;
         tikTokLiveCaptureActive = false;
         tikTokLivePlaybackStarted = false;
+        synchronized (tikTokLiveRequestHeaders) {
+            tikTokLiveRequestHeaders.clear();
+        }
         webView = new WebView(this);
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
@@ -717,7 +720,36 @@ public class ShareActivity extends Activity {
         webView.setWebViewClient(new WebViewClient() {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-                checkAndSendMedia(request.getUrl().toString(), "tiktok_live");
+                String reqUrl = request.getUrl().toString();
+                if (isTikTokLiveStreamUrl(reqUrl)) {
+                    synchronized (tikTokLiveRequestHeaders) {
+                        Map<String, String> requestHeaders = request.getRequestHeaders();
+                        if (requestHeaders != null) {
+                            for (Map.Entry<String, String> entry : requestHeaders.entrySet()) {
+                                String key = entry.getKey();
+                                String value = entry.getValue();
+                                if (key == null || value == null || value.isEmpty()) continue;
+                                String lower = key.toLowerCase(Locale.ROOT);
+                                int max = "cookie".equals(lower) ? 8192 : 2048;
+                                if (("user-agent".equals(lower) || "referer".equals(lower)
+                                        || "origin".equals(lower) || "accept".equals(lower)
+                                        || "accept-language".equals(lower) || "sec-fetch-site".equals(lower)
+                                        || "sec-fetch-mode".equals(lower) || "sec-fetch-dest".equals(lower)
+                                        || "sec-ch-ua".equals(lower) || "sec-ch-ua-mobile".equals(lower)
+                                        || "sec-ch-ua-platform".equals(lower))
+                                        && value.length() <= max && !value.contains("\r")
+                                        && !value.contains("\n")) {
+                                    tikTokLiveRequestHeaders.put(lower, value);
+                                }
+                            }
+                        }
+                        String cookie = CookieManager.getInstance().getCookie(reqUrl);
+                        if (cookie != null && !cookie.isEmpty() && cookie.length() <= 8192) {
+                            tikTokLiveRequestHeaders.put("cookie", cookie);
+                        }
+                    }
+                }
+                checkAndSendMedia(reqUrl, "tiktok_live");
                 return super.shouldInterceptRequest(view, request);
             }
 
@@ -1138,7 +1170,14 @@ public class ShareActivity extends Activity {
             if (liveMatch) {
                 isCaptured = true;
                 mainHandler.post(() -> {
-                    sendToTv(targetTvIp, reqUrl, false);
+                    // The legacy LIVE sniffer must forward the captured session headers
+                    // through the same authenticated Receiver payload as the newer path.
+                    tikTokLiveCaptureActive = true;
+                    String sourceUrl = tikTokLiveSourceUrl;
+                    if (sourceUrl == null || sourceUrl.trim().isEmpty()) {
+                        sourceUrl = "https://www.tiktok.com/";
+                    }
+                    sendToTv(targetTvIp, reqUrl, false, sourceUrl);
                     destroyWebView();
                 });
             }
