@@ -2860,6 +2860,10 @@ public class BrowserActivity extends Activity {
 
     // Active HTML5 video elements sometimes use extension-less CDN URLs.
     // Confirm the response MIME type before offering such a URL to the user.
+    private void probeUnknownVideoByContentType(final String mediaUrl, final String title, final String posterUrl) {
+        probeUnknownVideoByContentType(mediaUrl, title, posterUrl, null);
+    }
+
     private void probeUnknownVideoByContentType(final String mediaUrl, final String title,
                                                 final String posterUrl, Map<String, String> requestHeaders) {
         if (mediaUrl == null || isBlockedAdUrl(mediaUrl) || !mediaUrl.startsWith("http")
