@@ -248,7 +248,14 @@ public final class YoutubeDirectExtractor {
                 if (info.getStreamType() == StreamType.LIVE_STREAM) {
                     String liveUrl = isHttp(info.getHlsUrl()) ? info.getHlsUrl() : info.getDashMpdUrl();
                     if (!isHttp(liveUrl)) throw new IOException("تعذر استخراج رابط بث YouTube مباشر");
+                    // Keep the master playlist as the safest default: it owns live A/V
+                    // synchronization and lets Media3 adapt without stale rendition URLs.
                     options.add(new QualityOption(liveUrl, null, info.getName(), "بث مباشر تلقائي"));
+                    if (isHttp(info.getHlsUrl())) {
+                        List<QualityOption> verifiedLiveQualities =
+                                extractVerifiedLiveHlsQualities(info.getHlsUrl(), info.getName());
+                        options.addAll(verifiedLiveQualities);
+                    }
                 } else {
                     List<VideoStream> videoOnly = new ArrayList<>(info.getVideoOnlyStreams());
                     videoOnly.removeIf(stream -> stream == null || !stream.isUrl()
@@ -341,6 +348,100 @@ public final class YoutubeDirectExtractor {
      * exposes resolutions above that ceiling, choose the lowest above-ceiling
      * rendition rather than jumping straight to 4K.
      */
+    /**
+     * Extract only independently playable, audio/video-muxed HLS renditions from a
+     * running LIVE master playlist. YouTube may advertise DASH transport tracks or
+     * HLS variants that depend on a separate AUDIO group; those are deliberately
+     * omitted because opening them alone can produce silent or broken playback.
+     * The master playlist remains available as the always-valid adaptive option.
+     */
+    private static List<QualityOption> extractVerifiedLiveHlsQualities(
+            String masterUrl, String title) {
+        List<QualityOption> result = new ArrayList<>();
+        okhttp3.Request masterRequest = new okhttp3.Request.Builder().url(masterUrl)
+                .header("User-Agent", getStreamUserAgent())
+                .header("Referer", "https://www.youtube.com/")
+                .header("Origin", "https://www.youtube.com")
+                .header("Accept", "application/vnd.apple.mpegurl,application/x-mpegURL,*/*")
+                .get().build();
+        try (okhttp3.Response response = HTTP.newCall(masterRequest).execute()) {
+            if (!response.isSuccessful() || response.body() == null) return result;
+            String body = response.body().string();
+            if (body.length() > 1024 * 1024 || !body.startsWith("#EXTM3U")
+                    || !body.contains("#EXT-X-STREAM-INF")) return result;
+            java.net.URI base = new java.net.URI(masterUrl);
+            String pendingInfo = null;
+            for (String raw : body.split("\\r?\\n")) {
+                String line = raw.trim();
+                if (line.startsWith("#EXT-X-STREAM-INF:")) {
+                    pendingInfo = line.substring("#EXT-X-STREAM-INF:".length());
+                    continue;
+                }
+                if (pendingInfo == null || line.isEmpty() || line.startsWith("#")) continue;
+                String info = pendingInfo;
+                pendingInfo = null;
+                // A rendition tied to an external audio group is not a complete
+                // standalone source. Keep it behind the working adaptive master.
+                if (info.matches("(?is).*\\bAUDIO\\s*=\\s*[\"'][^\"']+[\"'].*")) continue;
+                try {
+                    java.net.URI resolved = base.resolve(line);
+                    String scheme = resolved.getScheme();
+                    if (resolved.getHost() == null || resolved.getUserInfo() != null
+                            || !("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme))) continue;
+                    String variantUrl = resolved.toString();
+                    okhttp3.Request variantRequest = new okhttp3.Request.Builder().url(variantUrl)
+                            .header("User-Agent", getStreamUserAgent())
+                            .header("Referer", "https://www.youtube.com/")
+                            .header("Origin", "https://www.youtube.com")
+                            .header("Accept", "application/vnd.apple.mpegurl,application/x-mpegURL,*/*")
+                            .get().build();
+                    try (okhttp3.Response variantResponse = HTTP.newCall(variantRequest).execute()) {
+                        if (!variantResponse.isSuccessful() || variantResponse.body() == null) continue;
+                        String playlist = variantResponse.body().string();
+                        if (playlist.length() > 1024 * 1024 || !playlist.startsWith("#EXTM3U")
+                                || playlist.contains("#EXT-X-STREAM-INF")
+                                || !(playlist.contains("#EXTINF:")
+                                || playlist.contains("#EXT-X-PART:")
+                                || playlist.contains("#EXT-X-PRELOAD-HINT:"))) continue;
+                    }
+                    java.util.regex.Matcher resolution = java.util.regex.Pattern
+                            .compile("(?i)RESOLUTION\\s*=\\s*\\d+x(\\d+)").matcher(info);
+                    java.util.regex.Matcher bandwidth = java.util.regex.Pattern
+                            .compile("(?i)BANDWIDTH\\s*=\\s*(\\d+)").matcher(info);
+                    String label;
+                    if (resolution.find()) {
+                        label = resolution.group(1) + "p";
+                    } else if (bandwidth.find()) {
+                        long bits = Long.parseLong(bandwidth.group(1));
+                        label = String.format(Locale.US, "%.1f Mbps", bits / 1000000.0);
+                    } else {
+                        label = "جودة بث مباشر";
+                    }
+                    boolean duplicate = false;
+                    for (QualityOption existing : result) {
+                        if (variantUrl.equals(existing.videoUrl)) { duplicate = true; break; }
+                    }
+                    if (!duplicate) result.add(new QualityOption(
+                            variantUrl, null, title, label + " • HLS مباشر"));
+                    if (result.size() >= 12) break;
+                } catch (Exception invalidVariant) {
+                    Log.d(TAG, "Skipping an unplayable YouTube LIVE HLS rendition");
+                }
+            }
+        } catch (Exception error) {
+            Log.w(TAG, "Could not enumerate YouTube LIVE HLS renditions; adaptive master remains available",
+                    error);
+        }
+        result.sort(Comparator.comparingInt(YoutubeDirectExtractor::liveQualityHeight).reversed());
+        return result;
+    }
+
+    private static int liveQualityHeight(QualityOption option) {
+        java.util.regex.Matcher matcher = java.util.regex.Pattern
+                .compile("(?i)(\\d+)p").matcher(option.quality == null ? "" : option.quality);
+        return matcher.find() ? Integer.parseInt(matcher.group(1)) : 0;
+    }
+
     private static VideoStream chooseStableVideo(List<VideoStream> streams) {
         List<VideoStream> atOrBelowCeiling = new ArrayList<>();
         int lowestAboveCeiling = Integer.MAX_VALUE;
