@@ -2358,6 +2358,15 @@ public class BrowserActivity extends Activity {
                     result.put("origin", page.getScheme() + "://" + page.getHost());
                 }
             }
+            // WebView request snapshots do not consistently expose Cookie. Preserve
+            // cookies scoped to this exact media URL for protected HLS manifests.
+            if (mediaUrl != null && !mediaUrl.isEmpty()) {
+                String mediaCookie = CookieManager.getInstance().getCookie(mediaUrl);
+                if (mediaCookie != null && !mediaCookie.isEmpty() && mediaCookie.length() <= 8192
+                        && mediaCookie.indexOf('\r') < 0 && mediaCookie.indexOf('\n') < 0) {
+                    result.put("cookie", mediaCookie);
+                }
+            }
         } catch (Exception ignored) {}
         return result;
     }
@@ -4041,7 +4050,7 @@ public class BrowserActivity extends Activity {
                         || "sec-ch-ua-mobile".equals(lower) || "sec-ch-ua-platform".equals(lower)
                         || "priority".equals(lower))
                         && value.length() <= ("cookie".equals(lower) ? 8192 : 2048)
-                        && !value.contains("\\r") && !value.contains("\\n")) {
+                        && !value.contains("\r") && !value.contains("\n")) {
                     headers.put(lower, value);
                 }
             }
