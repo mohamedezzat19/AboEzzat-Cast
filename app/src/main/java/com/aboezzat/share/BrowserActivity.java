@@ -2358,15 +2358,6 @@ public class BrowserActivity extends Activity {
                     result.put("origin", page.getScheme() + "://" + page.getHost());
                 }
             }
-            // WebView request snapshots do not consistently expose Cookie. Preserve
-            // cookies scoped to this exact media URL for protected HLS manifests.
-            if (mediaUrl != null && !mediaUrl.isEmpty()) {
-                String mediaCookie = CookieManager.getInstance().getCookie(mediaUrl);
-                if (mediaCookie != null && !mediaCookie.isEmpty() && mediaCookie.length() <= 8192
-                        && mediaCookie.indexOf('\r') < 0 && mediaCookie.indexOf('\n') < 0) {
-                    result.put("cookie", mediaCookie);
-                }
-            }
         } catch (Exception ignored) {}
         return result;
     }
@@ -4054,6 +4045,34 @@ public class BrowserActivity extends Activity {
                     headers.put(lower, value);
                 }
             }
+        }
+        WebView current = getCurrentWebView();
+        String referer = youtubePage;
+        if (referer == null && current != null) referer = current.getUrl();
+        if (!genericHls && referer != null
+                && (referer.startsWith("http://") || referer.startsWith("https://"))) {
+            // Preserve the exact TikTok media-request Referer/Origin captured from WebView.
+            // The current page URL is only a fallback for sources without captured headers.
+            if (!isTikTokCdnVideoUrl(videoUrl) || !headers.has("referer")) {
+                headers.put("referer", referer);
+            }
+            if (!isTikTokCdnVideoUrl(videoUrl) || !headers.has("origin")) {
+                try {
+                    Uri refUri = Uri.parse(referer);
+                    headers.put("origin", refUri.getScheme() + "://" + refUri.getHost());
+                } catch (Exception ignored) {}
+            }
+        }
+        // Preserve the existing TikTok page-scoped cookie behavior; do not add
+        // generic media cookies because redirects may cross to another host.
+        if (tiktokSourcePage != null && !headers.has("cookie")) {
+            try {
+                String pageCookie = CookieManager.getInstance().getCookie(tiktokSourcePage);
+                if (pageCookie != null && !pageCookie.isEmpty() && pageCookie.length() <= 8192
+                        && !pageCookie.contains("\r") && !pageCookie.contains("\n")) {
+                    headers.put("cookie", pageCookie);
+                }
+            } catch (Exception ignored) {}
         }
         if (youtubePage != null) payload.put("sourceUrl", youtubePage);
         else if (tiktokSourcePage != null) payload.put("sourceUrl", tiktokSourcePage);
