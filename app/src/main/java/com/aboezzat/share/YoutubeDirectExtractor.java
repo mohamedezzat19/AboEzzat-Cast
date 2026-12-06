@@ -383,12 +383,24 @@ public final class YoutubeDirectExtractor {
                 // A rendition tied to an external audio group is not a complete
                 // standalone source. Keep it behind the working adaptive master.
                 if (info.matches("(?is).*\\bAUDIO\\s*=\\s*[\"'][^\"']+[\"'].*")) continue;
+                java.util.regex.Matcher codecs = java.util.regex.Pattern
+                        .compile("(?i)CODECS\\s*=\\s*[\"']([^\"']+)[\"']").matcher(info);
+                if (!codecs.find()) continue;
+                String codecList = codecs.group(1);
+                boolean hasVideoCodec = codecList.matches("(?is).*(avc1|avc3|vp09|vp9|av01|hvc1|hev1).*");
+                boolean hasAudioCodec = codecList.matches("(?is).*(mp4a|ac-3|ec-3|opus|mp3).*");
+                if (!hasVideoCodec || !hasAudioCodec) continue;
                 try {
                     java.net.URI resolved = base.resolve(line);
                     String scheme = resolved.getScheme();
                     if (resolved.getHost() == null || resolved.getUserInfo() != null
                             || !("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme))) continue;
                     String variantUrl = resolved.toString();
+                    // Relative variant URIs sometimes inherit the signed query on
+                    // the master URL; retain it only when the child has no query.
+                    if (resolved.getRawQuery() == null && base.getRawQuery() != null) {
+                        variantUrl += "?" + base.getRawQuery();
+                    }
                     okhttp3.Request variantRequest = new okhttp3.Request.Builder().url(variantUrl)
                             .header("User-Agent", getStreamUserAgent())
                             .header("Referer", "https://www.youtube.com/")
