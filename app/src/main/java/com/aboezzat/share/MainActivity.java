@@ -1648,12 +1648,43 @@ public class MainActivity extends Activity {
                 showLegacyPlaylistDialog();
             }));
         }
-        panel.addView(createCollapsibleItemsPanel("عرض عناصر القائمة", videoQueue.size(), scroll, 300), new LinearLayout.LayoutParams(-1, -2));
-        new AlertDialog.Builder(this, R.style.ModernDialogTheme).setTitle("القائمة القديمة")
-                .setView(panel).setPositiveButton("إضافة فيديوهات", (d,w) -> openMediaPicker(false))
-                .setNeutralButton("مسح", (d,w) -> {
-                    videoQueue.clear(); currentVideoIndex = 0; persistMediaQueues();
-                    Toast.makeText(this, "تم مسح القائمة القديمة", Toast.LENGTH_SHORT).show();
+        if (!slideshowQueue.isEmpty()) {
+            TextView imageQueueTitle = new TextView(this);
+            imageQueueTitle.setText("قائمة انتظار الصور");
+            imageQueueTitle.setTextColor(0xFFFFD54F);
+            imageQueueTitle.setTextSize(15);
+            imageQueueTitle.setTypeface(null, Typeface.BOLD);
+            imageQueueTitle.setPadding(dp(8), dp(12), dp(8), dp(8));
+            rows.addView(imageQueueTitle);
+            for (int i = 0; i < slideshowQueue.size(); i++) {
+                final int index = i;
+                Uri uri = slideshowQueue.get(i);
+                rows.addView(createMediaQueueRow(uri, getMediaDisplayName(uri, i), () -> {
+                    localMediaQueueActive = true;
+                    currentSlideIndex = index;
+                    setSelectedMediaUri(uri);
+                    castLocalMediaToTv(false);
+                }, () -> {
+                    slideshowQueue.remove(index);
+                    currentSlideIndex = Math.min(currentSlideIndex, Math.max(0, slideshowQueue.size() - 1));
+                    persistMediaQueues();
+                    showLegacyPlaylistDialog();
+                }));
+            }
+        }
+        int total = videoQueue.size() + slideshowQueue.size();
+        if (total == 0) addLibraryEmptyText(rows, "قائمة الانتظار فارغة. أضف وسائط من قائمة الوسائط الأخيرة.");
+        panel.addView(createCollapsibleItemsPanel("عرض عناصر الانتظار", total, scroll, 360),
+                new LinearLayout.LayoutParams(-1, -2));
+        new AlertDialog.Builder(this, R.style.ModernDialogTheme).setTitle("قائمة الانتظار الحالية")
+                .setView(panel).setPositiveButton("إضافة وسائط", (d,w) -> openMediaPicker(false))
+                .setNeutralButton("مسح الانتظار", (d,w) -> {
+                    videoQueue.clear();
+                    slideshowQueue.clear();
+                    currentVideoIndex = 0;
+                    currentSlideIndex = 0;
+                    persistMediaQueues();
+                    Toast.makeText(this, "تم مسح قائمة الانتظار", Toast.LENGTH_SHORT).show();
                 }).setNegativeButton("رجوع", (d,w) -> showPlaylistDialog()).show();
     }
 
