@@ -2244,6 +2244,82 @@ public class MainActivity extends Activity {
         });
     }
 
+    private void showNamedPlaylistManagementDialog(String name) {
+        String[] actions = {"تعديل اسم القائمة", "حذف القائمة", "مسح محتويات القائمة"};
+        new AlertDialog.Builder(this, R.style.ModernDialogTheme)
+                .setTitle("إدارة: " + name)
+                .setItems(actions, (dialog, which) -> {
+                    if (which == 0) {
+                        EditText input = new EditText(this);
+                        input.setSingleLine(true);
+                        input.setText(name);
+                        input.setSelection(input.getText().length());
+                        input.setHint("اسم القائمة الجديد");
+                        new AlertDialog.Builder(this, R.style.ModernDialogTheme)
+                                .setTitle("تعديل اسم القائمة")
+                                .setView(input)
+                                .setPositiveButton("حفظ", (d, w) -> {
+                                    String newName = input.getText().toString().trim();
+                                    if (newName.isEmpty()) {
+                                        Toast.makeText(this, "اكتب اسم القائمة", Toast.LENGTH_SHORT).show();
+                                        showNamedPlaylistManagementDialog(name);
+                                        return;
+                                    }
+                                    JSONObject saved = loadNamedPlaylists();
+                                    if (!saved.has(name)) {
+                                        Toast.makeText(this, "القائمة لم تعد موجودة", Toast.LENGTH_SHORT).show();
+                                        showPlaylistDialog();
+                                        return;
+                                    }
+                                    if (!name.equals(newName) && saved.has(newName)) {
+                                        Toast.makeText(this, "يوجد بالفعل قائمة بهذا الاسم", Toast.LENGTH_LONG).show();
+                                        showNamedPlaylistManagementDialog(name);
+                                        return;
+                                    }
+                                    if (!name.equals(newName)) {
+                                        JSONArray items = saved.optJSONArray(name);
+                                        saved.remove(name);
+                                        putNamedPlaylistItems(saved, newName, items == null ? new JSONArray() : items);
+                                        saveNamedPlaylists(saved);
+                                        if (name.equals(activeNamedPlaylist)) activeNamedPlaylist = newName;
+                                    }
+                                    Toast.makeText(this, "تم حفظ اسم القائمة", Toast.LENGTH_SHORT).show();
+                                    showNamedPlaylistDialog(newName);
+                                })
+                                .setNegativeButton("إلغاء", (d, w) -> showNamedPlaylistManagementDialog(name))
+                                .show();
+                    } else if (which == 1) {
+                        new AlertDialog.Builder(this, R.style.ModernDialogTheme)
+                                .setTitle("حذف القائمة؟")
+                                .setMessage("سيتم حذف القائمة المحفوظة فقط، ولن يتم حذف الصور أو الفيديوهات أو الملفات الأصلية.")
+                                .setPositiveButton("حذف", (d, w) -> {
+                                    JSONObject saved = loadNamedPlaylists();
+                                    saved.remove(name);
+                                    saveNamedPlaylists(saved);
+                                    if (name.equals(activeNamedPlaylist)) activeNamedPlaylist = null;
+                                    Toast.makeText(this, "تم حذف القائمة", Toast.LENGTH_SHORT).show();
+                                    showPlaylistDialog();
+                                })
+                                .setNegativeButton("إلغاء", null)
+                                .show();
+                    } else if (which == 2) {
+                        new AlertDialog.Builder(this, R.style.ModernDialogTheme)
+                                .setTitle("مسح محتويات القائمة؟")
+                                .setMessage("سيتم حذف عناصر القائمة فقط دون حذف الملفات الأصلية، وستظل القائمة موجودة.")
+                                .setPositiveButton("مسح", (d, w) -> {
+                                    JSONObject saved = loadNamedPlaylists();
+                                    putNamedPlaylistItems(saved, name, new JSONArray());
+                                    saveNamedPlaylists(saved);
+                                    showNamedPlaylistDialog(name);
+                                })
+                                .setNegativeButton("إلغاء", null)
+                                .show();
+                    }
+                })
+                .setNegativeButton("رجوع", (d, w) -> showNamedPlaylistDialog(name))
+                .show();
+    }
+
     private void showNamedPlaylistDialog(String name) {
         JSONObject all = loadNamedPlaylists();
         JSONArray items = all.optJSONArray(name);
@@ -2421,12 +2497,7 @@ public class MainActivity extends Activity {
         playlistDialogRef[0] = new AlertDialog.Builder(this, R.style.ModernDialogTheme).setTitle(name + " (" + playlistItems.length() + ")")
                 .setView(panel)
                 .setPositiveButton("إضافة وسائط", (d,w) -> openNamedPlaylistPicker(name))
-                .setNeutralButton("مسح القائمة", (d,w) -> new AlertDialog.Builder(this, R.style.ModernDialogTheme)
-                        .setTitle("مسح القائمة؟").setMessage("سيتم حذف عناصر القائمة فقط دون حذف الملفات الأصلية.")
-                        .setPositiveButton("مسح", (x,y) -> {
-                            JSONObject saved = loadNamedPlaylists(); putNamedPlaylistItems(saved, name, new JSONArray()); saveNamedPlaylists(saved);
-                            showNamedPlaylistDialog(name);
-                        }).setNegativeButton("إلغاء", null).show())
+                .setNeutralButton("إدارة القائمة", (d,w) -> showNamedPlaylistManagementDialog(name))
                 .setNegativeButton("القوائم", (d,w) -> showPlaylistDialog()).show();
     }
 
