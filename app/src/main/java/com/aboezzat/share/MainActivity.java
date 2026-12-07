@@ -1480,6 +1480,29 @@ public class MainActivity extends Activity {
         rows.setOrientation(LinearLayout.VERTICAL);
         ScrollView scroll = new ScrollView(this);
         scroll.addView(rows);
+
+        TextView clearAll = new TextView(this);
+        clearAll.setText("🗑  مسح المجموعة بالكامل");
+        clearAll.setTextColor(0xFFFFB4AB);
+        clearAll.setTextSize(14);
+        clearAll.setTypeface(null, Typeface.BOLD);
+        clearAll.setGravity(Gravity.CENTER);
+        clearAll.setPadding(dp(12), dp(13), dp(12), dp(13));
+        clearAll.setBackground(libraryCardBackground(0xFF252630));
+        LinearLayout.LayoutParams clearParams = new LinearLayout.LayoutParams(-1, -2);
+        clearParams.bottomMargin = dp(8);
+        rows.addView(clearAll, clearParams);
+        clearAll.setOnClickListener(v -> new AlertDialog.Builder(this, R.style.ModernDialogTheme)
+                .setTitle("مسح " + title + " بالكامل؟")
+                .setMessage("سيتم حذف العناصر من هذه المجموعة فقط، ولن يتم حذف الملفات الأصلية من الهاتف.")
+                .setPositiveButton("مسح", (dialog, which) -> {
+                    writeMediaCollection(key, new ArrayList<>());
+                    Toast.makeText(this, "تم مسح " + title, Toast.LENGTH_SHORT).show();
+                    showMediaCollectionDialog(key, title);
+                })
+                .setNegativeButton("إلغاء", null)
+                .show());
+
         for (int i = 0; i < items.size(); i++) {
             Uri item = items.get(i);
             final Uri selected = item;
@@ -1505,6 +1528,13 @@ public class MainActivity extends Activity {
                 toggleMediaFavorite(selected);
                 showMediaCollectionDialog(key, title);
             });
+            TextView queue = new TextView(this);
+            queue.setText("＋ انتظار");
+            queue.setTextColor(0xFF80DEEA);
+            queue.setTextSize(12);
+            queue.setPadding(dp(7), dp(10), dp(7), dp(10));
+            row.addView(queue);
+            queue.setOnClickListener(v -> addMediaToPlaybackQueue(selected));
             rows.addView(row);
         }
         new AlertDialog.Builder(this, R.style.ModernDialogTheme).setTitle(title + " (" + items.size() + ")")
