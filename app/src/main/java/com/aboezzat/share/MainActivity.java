@@ -690,7 +690,7 @@ public class MainActivity extends Activity {
             if (out == null) throw new IOException("تعذر فتح الملف");
             org.json.JSONObject json = new org.json.JSONObject();
             json.put("format", "AboEzzatCastDrawerBackup");
-            json.put("version", 3);
+            json.put("version", 4);
             json.put("tv_ip", prefs.getString("tv_ip", ""));
             json.put("dark_mode", prefs.getBoolean("dark_mode", true));
             json.put("custom_sites", new org.json.JSONArray(new ArrayList<>(prefs.getStringSet("custom_sites", new HashSet<String>()))));
@@ -699,6 +699,8 @@ public class MainActivity extends Activity {
             json.put("video_queue_uris", prefs.getString("video_queue_uris", "[]"));
             json.put("slideshow_queue_uris", prefs.getString("slideshow_queue_uris", "[]"));
             json.put("recent_media_uris", prefs.getString("recent_media_uris", "[]"));
+            json.put("media_favorites_uris_v1", prefs.getString("media_favorites_uris_v1", "[]"));
+            json.put("media_watch_history_uris_v1", prefs.getString("media_watch_history_uris_v1", "[]"));
             json.put("current_video_index", currentVideoIndex);
             json.put("current_slide_index", currentSlideIndex);
             json.put("browser_history", new org.json.JSONArray(new ArrayList<>(browserPrefs.getStringSet("browser_history", new HashSet<String>()))));
@@ -730,7 +732,7 @@ public class MainActivity extends Activity {
             SharedPreferences.Editor edit = prefs.edit();
             SharedPreferences.Editor browserEdit = browserPrefs.edit();
             boolean restoreMediaQueueState = json.has("video_queue_uris") || json.has("slideshow_queue_uris");
-            for (String key : new String[]{"saved_media_urls", "video_queue_uris", "slideshow_queue_uris", "recent_media_uris"}) {
+            for (String key : new String[]{"saved_media_urls", "video_queue_uris", "slideshow_queue_uris", "recent_media_uris", "media_favorites_uris_v1", "media_watch_history_uris_v1"}) {
                 if (json.has(key)) {
                     String value = json.optString(key, "[]");
                     // Validate every imported list before changing preferences.
@@ -1161,6 +1163,14 @@ public class MainActivity extends Activity {
         TextView mostVisited = addLibraryCard(content, "عرض المواقع الأكثر زيارة");
         mostVisited.setOnClickListener(v -> showMostVisitedSitesDialog());
 
+        addLibrarySectionTitle(content, "مكتبة الوسائط");
+        TextView mediaFavorites = addLibraryCard(content,
+                "☆  مفضلة الوسائط (" + readMediaCollection("media_favorites_uris_v1").size() + ")");
+        mediaFavorites.setOnClickListener(v -> showMediaCollectionDialog("media_favorites_uris_v1", "مفضلة الوسائط"));
+        TextView mediaHistory = addLibraryCard(content,
+                "◷  سجل مشاهدة الوسائط (" + readMediaCollection("media_watch_history_uris_v1").size() + ")");
+        mediaHistory.setOnClickListener(v -> showMediaCollectionDialog("media_watch_history_uris_v1", "سجل مشاهدة الوسائط"));
+
         AlertDialog dialog = new AlertDialog.Builder(this, R.style.ModernDialogTheme).create();
         dialog.setView(scroll);
         dialog.show();
@@ -1395,6 +1405,112 @@ public class MainActivity extends Activity {
         startActivity(intent);
     }
 
+    private List<Uri> readMediaCollection(String key) {
+        List<Uri> result = new ArrayList<>();
+        try {
+            JSONArray array = new JSONArray(prefs.getString(key, "[]"));
+            for (int i = 0; i < array.length(); i++) {
+                String value = array.optString(i, "");
+                if (value.isEmpty()) continue;
+                Uri uri = Uri.parse(value);
+                if (uri.getScheme() != null && !result.contains(uri)) result.add(uri);
+            }
+        } catch (Exception ignored) { }
+        return result;
+    }
+
+    private void writeMediaCollection(String key, List<Uri> values) {
+        JSONArray array = new JSONArray();
+        for (Uri uri : values) if (uri != null) array.put(uri.toString());
+        prefs.edit().putString(key, array.toString()).apply();
+    }
+
+    private void toggleMediaFavorite(Uri uri) {
+        if (uri == null) return;
+        List<Uri> favorites = readMediaCollection("media_favorites_uris_v1");
+        if (favorites.remove(uri)) {
+            writeMediaCollection("media_favorites_uris_v1", favorites);
+            Toast.makeText(this, "تمت الإزالة من المفضلة", Toast.LENGTH_SHORT).show();
+        } else {
+            favorites.add(0, uri);
+            while (favorites.size() > 100) favorites.remove(favorites.size() - 1);
+            writeMediaCollection("media_favorites_uris_v1", favorites);
+            Toast.makeText(this, "اتضافت للمفضلة ☆", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void addMediaWatchHistory(Uri uri) {
+        if (uri == null) return;
+        List<Uri> history = readMediaCollection("media_watch_history_uris_v1");
+        history.remove(uri);
+        history.add(0, uri);
+        while (history.size() > 100) history.remove(history.size() - 1);
+        writeMediaCollection("media_watch_history_uris_v1", history);
+    }
+
+    private void addMediaToPlaybackQueue(Uri uri) {
+        if (uri == null) return;
+        String mime = getContentResolver().getType(uri);
+        List<Uri> target = mime != null && mime.startsWith("image/") ? slideshowQueue : videoQueue;
+        if (target.contains(uri)) {
+            Toast.makeText(this, "الوسيط موجود بالفعل في قائمة الانتظار", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (target.size() >= 50) {
+            Toast.makeText(this, "قائمة الانتظار وصلت للحد الأقصى (50 عنصرًا)", Toast.LENGTH_LONG).show();
+            return;
+        }
+        target.add(uri);
+        persistMediaQueues();
+        addRecentMedia(uri);
+        Toast.makeText(this, mime != null && mime.startsWith("image/")
+                ? "اتضافت الصورة لانتظار عرض الصور"
+                : "اتضاف الوسيط لقائمة الانتظار", Toast.LENGTH_SHORT).show();
+    }
+
+    private void showMediaCollectionDialog(String key, String title) {
+        List<Uri> items = readMediaCollection(key);
+        if (items.isEmpty()) {
+            new AlertDialog.Builder(this, R.style.ModernDialogTheme).setTitle(title)
+                    .setMessage("القائمة دي لسه فاضية.")
+                    .setPositiveButton("إغلاق", null).show();
+            return;
+        }
+        LinearLayout rows = new LinearLayout(this);
+        rows.setOrientation(LinearLayout.VERTICAL);
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(rows);
+        for (int i = 0; i < items.size(); i++) {
+            Uri item = items.get(i);
+            final Uri selected = item;
+            LinearLayout row = createMediaQueueRow(item, getMediaDisplayName(item, i), () -> {
+                localMediaQueueActive = videoQueue.contains(selected) || slideshowQueue.contains(selected);
+                setSelectedMediaUri(selected);
+                if (videoQueue.contains(selected)) currentVideoIndex = videoQueue.indexOf(selected);
+                if (slideshowQueue.contains(selected)) currentSlideIndex = slideshowQueue.indexOf(selected);
+                castLocalMediaToTv(true);
+            }, () -> {
+                List<Uri> updated = readMediaCollection(key);
+                updated.remove(selected);
+                writeMediaCollection(key, updated);
+                showMediaCollectionDialog(key, title);
+            });
+            TextView star = new TextView(this);
+            star.setText(readMediaCollection("media_favorites_uris_v1").contains(item) ? "★" : "☆");
+            star.setTextColor(0xFFFFD54F);
+            star.setTextSize(21);
+            star.setPadding(dp(8), dp(8), dp(8), dp(8));
+            row.addView(star);
+            star.setOnClickListener(v -> {
+                toggleMediaFavorite(selected);
+                showMediaCollectionDialog(key, title);
+            });
+            rows.addView(row);
+        }
+        new AlertDialog.Builder(this, R.style.ModernDialogTheme).setTitle(title + " (" + items.size() + ")")
+                .setView(scroll).setNegativeButton("إغلاق", null).show();
+    }
+
     private void showRecentMediaDialog() {
         List<Uri> recent = readUriList("recent_media_uris");
         if (recent.isEmpty()) {
@@ -1411,7 +1527,7 @@ public class MainActivity extends Activity {
         for (int i = 0; i < recent.size(); i++) {
             final Uri item = recent.get(i);
             final int index = i;
-            rows.addView(createMediaQueueRow(item, getMediaDisplayName(item, i), () -> {
+            LinearLayout mediaRow = createMediaQueueRow(item, getMediaDisplayName(item, i), () -> {
                 localMediaQueueActive = videoQueue.contains(item) || slideshowQueue.contains(item);
                 setSelectedMediaUri(item);
                 if (videoQueue.contains(item)) currentVideoIndex = videoQueue.indexOf(item);
@@ -1421,7 +1537,25 @@ public class MainActivity extends Activity {
                 recent.remove(item);
                 writeUriList("recent_media_uris", recent);
                 showRecentMediaDialog();
-            }));
+            });
+            TextView star = new TextView(this);
+            star.setText(readMediaCollection("media_favorites_uris_v1").contains(item) ? "★" : "☆");
+            star.setTextColor(0xFFFFD54F);
+            star.setTextSize(21);
+            star.setPadding(dp(8), dp(8), dp(8), dp(8));
+            mediaRow.addView(star);
+            star.setOnClickListener(v -> {
+                toggleMediaFavorite(item);
+                showRecentMediaDialog();
+            });
+            TextView queue = new TextView(this);
+            queue.setText("＋ انتظار");
+            queue.setTextColor(0xFF80DEEA);
+            queue.setTextSize(12);
+            queue.setPadding(dp(7), dp(10), dp(7), dp(10));
+            mediaRow.addView(queue);
+            queue.setOnClickListener(v -> addMediaToPlaybackQueue(item));
+            rows.addView(mediaRow);
         }
         new AlertDialog.Builder(this, R.style.ModernDialogTheme).setTitle("الوسائط الأخيرة (" + recent.size() + ")")
                 .setView(scroll).setNegativeButton("إغلاق", null).show();
@@ -1514,12 +1648,43 @@ public class MainActivity extends Activity {
                 showLegacyPlaylistDialog();
             }));
         }
-        panel.addView(createCollapsibleItemsPanel("عرض عناصر القائمة", videoQueue.size(), scroll, 300), new LinearLayout.LayoutParams(-1, -2));
-        new AlertDialog.Builder(this, R.style.ModernDialogTheme).setTitle("القائمة القديمة")
-                .setView(panel).setPositiveButton("إضافة فيديوهات", (d,w) -> openMediaPicker(false))
-                .setNeutralButton("مسح", (d,w) -> {
-                    videoQueue.clear(); currentVideoIndex = 0; persistMediaQueues();
-                    Toast.makeText(this, "تم مسح القائمة القديمة", Toast.LENGTH_SHORT).show();
+        if (!slideshowQueue.isEmpty()) {
+            TextView imageQueueTitle = new TextView(this);
+            imageQueueTitle.setText("قائمة انتظار الصور");
+            imageQueueTitle.setTextColor(0xFFFFD54F);
+            imageQueueTitle.setTextSize(15);
+            imageQueueTitle.setTypeface(null, Typeface.BOLD);
+            imageQueueTitle.setPadding(dp(8), dp(12), dp(8), dp(8));
+            rows.addView(imageQueueTitle);
+            for (int i = 0; i < slideshowQueue.size(); i++) {
+                final int index = i;
+                Uri uri = slideshowQueue.get(i);
+                rows.addView(createMediaQueueRow(uri, getMediaDisplayName(uri, i), () -> {
+                    localMediaQueueActive = true;
+                    currentSlideIndex = index;
+                    setSelectedMediaUri(uri);
+                    castLocalMediaToTv(false);
+                }, () -> {
+                    slideshowQueue.remove(index);
+                    currentSlideIndex = Math.min(currentSlideIndex, Math.max(0, slideshowQueue.size() - 1));
+                    persistMediaQueues();
+                    showLegacyPlaylistDialog();
+                }));
+            }
+        }
+        int total = videoQueue.size() + slideshowQueue.size();
+        if (total == 0) addLibraryEmptyText(rows, "قائمة الانتظار فارغة. أضف وسائط من قائمة الوسائط الأخيرة.");
+        panel.addView(createCollapsibleItemsPanel("عرض عناصر الانتظار", total, scroll, 360),
+                new LinearLayout.LayoutParams(-1, -2));
+        new AlertDialog.Builder(this, R.style.ModernDialogTheme).setTitle("قائمة الانتظار الحالية")
+                .setView(panel).setPositiveButton("إضافة وسائط", (d,w) -> openMediaPicker(false))
+                .setNeutralButton("مسح الانتظار", (d,w) -> {
+                    videoQueue.clear();
+                    slideshowQueue.clear();
+                    currentVideoIndex = 0;
+                    currentSlideIndex = 0;
+                    persistMediaQueues();
+                    Toast.makeText(this, "تم مسح قائمة الانتظار", Toast.LENGTH_SHORT).show();
                 }).setNegativeButton("رجوع", (d,w) -> showPlaylistDialog()).show();
     }
 
@@ -5266,6 +5431,7 @@ private void showManualIpDialog() {
             return;
         }
         String targetUrl = "https://" + phoneIp + ":8088" + mediaPath + "?token=" + mediaToken;
+        addMediaWatchHistory(selectedMediaUri);
         probeAllLocalMediaReceivers(targets, targetUrl, mediaTlsPin, showToast);
     }
 
