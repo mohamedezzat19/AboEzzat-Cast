@@ -329,20 +329,20 @@ public class ShareActivity extends Activity {
         }
         String host = parsedUrl.getHost() == null ? "" : parsedUrl.getHost().toLowerCase(Locale.ROOT);
 
-        if (host.equals("instagram.com") || host.endsWith(".instagram.com")) {
-            Intent browserIntent = new Intent(this, BrowserActivity.class);
-            browserIntent.setAction(Intent.ACTION_VIEW);
-            browserIntent.setData(Uri.parse(url));
-            startActivity(browserIntent);
-            finish();
-            return;
-        }
-
-        // Threads shared links belong to the full in-app browser capture flow.
-        // Keep this separate from ShareActivity's background/direct media handlers.
-        if (host.equals("threads.net") || host.endsWith(".threads.net")
-                || host.equals("threads.com") || host.endsWith(".threads.com")) {
-            openThreadsInBrowser(url);
+        boolean instagramHost = host.equals("instagram.com") || host.endsWith(".instagram.com");
+        boolean threadsHost = host.equals("threads.net") || host.endsWith(".threads.net")
+                || host.equals("threads.com") || host.endsWith(".threads.com");
+        boolean facebookHost = host.equals("facebook.com") || host.endsWith(".facebook.com")
+                || host.equals("fb.watch") || host.equals("m.facebook.com");
+        if (instagramHost || threadsHost || facebookHost) {
+            if (targetTvIp.isEmpty()) {
+                Toast.makeText(this, "يرجى تعيين عنوان IP الشاشة أولاً", Toast.LENGTH_LONG).show();
+                finish();
+                return;
+            }
+            // Social share capture remains hidden. Facebook CDN MP4s are inspected
+            // for real audio/video tracks before accepting them.
+            startPlatformSniffer(url, "threads", facebookHost ? 35000L : 25000L, false);
             return;
         }
 
@@ -1005,7 +1005,11 @@ public class ShareActivity extends Activity {
                 } else if (openBrowserOnTimeout) {
                     openTikTokLiveInBrowser(url);
                 } else if ("threads".equals(platformType)) {
-                    openThreadsInBrowser(url);
+                    // Social share capture is headless: never expose BrowserActivity
+                    // or ask the user to select a captured URL manually.
+                    Toast.makeText(ShareActivity.this,
+                            "لم يتم العثور على مسار فيديو صالح في المشاركة", Toast.LENGTH_SHORT).show();
+                    finish();
                 } else {
                     Toast.makeText(ShareActivity.this, "تعذر القنص المباشر، جرب فتحه بالمتصفح", Toast.LENGTH_SHORT).show();
                     finish();
@@ -1196,9 +1200,11 @@ public class ShareActivity extends Activity {
         }
 
         if ("threads".equals(platformType)) {
-            // Audio must be classified before video because some CDN URLs carry
-            // overlapping path hints. Never send an audio-only rendition as video.
-            if (isThreadsAudioResource(lower)) {
+            // Facebook CDN MP4s can be progressive A/V or audio-only MP4.
+            // Inspect actual tracks rather than trusting the file extension.
+            if (isFacebookCdnMp4(reqUrl)) {
+                probeThreadsMp4(reqUrl);
+            } else if (isThreadsAudioResource(lower)) {
                 acceptThreadsTrack(reqUrl, 2);
             } else if (isThreadsVideoResource(lower)) {
                 acceptThreadsTrack(reqUrl, 1);
@@ -1287,6 +1293,10 @@ public class ShareActivity extends Activity {
         }
         android.os.AsyncTask.execute(() -> {
             int type = Mp4TrackInspector.inspect(mediaUrl);
+            // Facebook CDN may expose a separate audio-only MP4 rendition. Its URL
+            // does not carry a dependable shared video identity, so do not pair it
+            // with an unrelated/ad video candidate. Progressive A/V MP4s are type 1.
+            if (isFacebookCdnMp4(mediaUrl) && type == 2) return;
             if (type != 0) {
                 synchronized (ShareActivity.this) {
                     if (isCaptured) return;
@@ -1310,6 +1320,24 @@ public class ShareActivity extends Activity {
             threadsCaptureTimerScheduled = true;
             // Allow remote MP4 track probing to finish before falling back.
             mainHandler.postDelayed(threadsCaptureTimeout, 7000L);
+        }
+    }
+
+    private boolean isFacebookCdnMp4(String value) {
+        if (value == null || value.length() > 8192) return false;
+        try {
+            Uri uri = Uri.parse(value);
+            String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(Locale.ROOT);
+            String path = uri.getPath() == null ? "" : uri.getPath().toLowerCase(Locale.ROOT);
+            boolean cdnHost = host.endsWith(".fbcdn.net") || host.endsWith(".fbsbx.com");
+            String mime = uri.getQueryParameter("mime_type");
+            boolean mp4 = path.endsWith(".mp4") || (mime != null
+                    && mime.toLowerCase(Locale.ROOT).contains("video"));
+            boolean mediaPath = path.contains("/v/") || path.contains("/video/")
+                    || path.contains("/reel/");
+            return "https".equalsIgnoreCase(uri.getScheme()) && cdnHost && mp4 && mediaPath;
+        } catch (Exception ignored) {
+            return false;
         }
     }
 
@@ -1352,13 +1380,13 @@ public class ShareActivity extends Activity {
                 destroyWebView();
             });
         } else {
-            // Audio alone is not a playable video. Fall back to the in-app browser
-            // rather than sending a black/audio-only playback request to Receiver.
+            // Audio alone is never sent as video. Keep the share flow headless.
             isCaptured = true;
-            final String fallback = threadsSharedUrl;
             mainHandler.post(() -> {
                 destroyWebView();
-                openThreadsInBrowser(fallback);
+                Toast.makeText(ShareActivity.this,
+                        "المشاركة لم توفر مسار فيديو صالحًا؛ لم يتم إرسال صوت منفرد", Toast.LENGTH_LONG).show();
+                finish();
             });
         }
     }
