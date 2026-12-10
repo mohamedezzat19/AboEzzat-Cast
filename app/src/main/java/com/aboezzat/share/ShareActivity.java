@@ -1291,6 +1291,10 @@ public class ShareActivity extends Activity {
         }
         android.os.AsyncTask.execute(() -> {
             int type = Mp4TrackInspector.inspect(mediaUrl);
+            // Facebook CDN may expose a separate audio-only MP4 rendition. Its URL
+            // does not carry a dependable shared video identity, so do not pair it
+            // with an unrelated/ad video candidate. Progressive A/V MP4s are type 1.
+            if (isFacebookCdnMp4(mediaUrl) && type == 2) return;
             if (type != 0) {
                 synchronized (ShareActivity.this) {
                     if (isCaptured) return;
