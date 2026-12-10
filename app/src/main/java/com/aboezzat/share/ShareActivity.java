@@ -332,15 +332,17 @@ public class ShareActivity extends Activity {
         boolean instagramHost = host.equals("instagram.com") || host.endsWith(".instagram.com");
         boolean threadsHost = host.equals("threads.net") || host.endsWith(".threads.net")
                 || host.equals("threads.com") || host.endsWith(".threads.com");
-        if (instagramHost || threadsHost) {
+        boolean facebookHost = host.equals("facebook.com") || host.endsWith(".facebook.com")
+                || host.equals("fb.watch") || host.equals("m.facebook.com");
+        if (instagramHost || threadsHost || facebookHost) {
             if (targetTvIp.isEmpty()) {
                 Toast.makeText(this, "يرجى تعيين عنوان IP الشاشة أولاً", Toast.LENGTH_LONG).show();
                 finish();
                 return;
             }
-            // Reuse the existing hidden media-capture and A/V pairing pipeline.
-            // ShareActivity stays translucent; BrowserActivity is never launched.
-            startPlatformSniffer(url, "threads", 25000L, false);
+            // Social share capture remains hidden. Facebook CDN MP4s are inspected
+            // for real audio/video tracks before accepting them.
+            startPlatformSniffer(url, "threads", facebookHost ? 35000L : 25000L, false);
             return;
         }
 
@@ -1206,7 +1208,7 @@ public class ShareActivity extends Activity {
                 acceptThreadsTrack(reqUrl, 2);
             } else if (isThreadsVideoResource(lower)) {
                 acceptThreadsTrack(reqUrl, 1);
-            } else if (lower.matches(".*\\\\.mp4(?:[?#].*)?$")) {
+            } else if (lower.matches(".*\\.mp4(?:[?#].*)?$")) {
                 probeThreadsMp4(reqUrl);
             }
             return;
