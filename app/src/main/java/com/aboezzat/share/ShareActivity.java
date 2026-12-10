@@ -1198,13 +1198,15 @@ public class ShareActivity extends Activity {
         }
 
         if ("threads".equals(platformType)) {
-            // Audio must be classified before video because some CDN URLs carry
-            // overlapping path hints. Never send an audio-only rendition as video.
-            if (isThreadsAudioResource(lower)) {
+            // Facebook CDN MP4s can be progressive A/V or audio-only MP4.
+            // Inspect actual tracks rather than trusting the file extension.
+            if (isFacebookCdnMp4(reqUrl)) {
+                probeThreadsMp4(reqUrl);
+            } else if (isThreadsAudioResource(lower)) {
                 acceptThreadsTrack(reqUrl, 2);
             } else if (isThreadsVideoResource(lower)) {
                 acceptThreadsTrack(reqUrl, 1);
-            } else if (lower.matches(".*\\.mp4(?:[?#].*)?$")) {
+            } else if (lower.matches(".*\\\\.mp4(?:[?#].*)?$")) {
                 probeThreadsMp4(reqUrl);
             }
             return;
@@ -1312,6 +1314,24 @@ public class ShareActivity extends Activity {
             threadsCaptureTimerScheduled = true;
             // Allow remote MP4 track probing to finish before falling back.
             mainHandler.postDelayed(threadsCaptureTimeout, 7000L);
+        }
+    }
+
+    private boolean isFacebookCdnMp4(String value) {
+        if (value == null || value.length() > 8192) return false;
+        try {
+            Uri uri = Uri.parse(value);
+            String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(Locale.ROOT);
+            String path = uri.getPath() == null ? "" : uri.getPath().toLowerCase(Locale.ROOT);
+            boolean cdnHost = host.endsWith(".fbcdn.net") || host.endsWith(".fbsbx.com");
+            String mime = uri.getQueryParameter("mime_type");
+            boolean mp4 = path.endsWith(".mp4") || (mime != null
+                    && mime.toLowerCase(Locale.ROOT).contains("video"));
+            boolean mediaPath = path.contains("/v/") || path.contains("/video/")
+                    || path.contains("/reel/");
+            return "https".equalsIgnoreCase(uri.getScheme()) && cdnHost && mp4 && mediaPath;
+        } catch (Exception ignored) {
+            return false;
         }
     }
 
