@@ -329,20 +329,18 @@ public class ShareActivity extends Activity {
         }
         String host = parsedUrl.getHost() == null ? "" : parsedUrl.getHost().toLowerCase(Locale.ROOT);
 
-        if (host.equals("instagram.com") || host.endsWith(".instagram.com")) {
-            Intent browserIntent = new Intent(this, BrowserActivity.class);
-            browserIntent.setAction(Intent.ACTION_VIEW);
-            browserIntent.setData(Uri.parse(url));
-            startActivity(browserIntent);
-            finish();
-            return;
-        }
-
-        // Threads shared links belong to the full in-app browser capture flow.
-        // Keep this separate from ShareActivity's background/direct media handlers.
-        if (host.equals("threads.net") || host.endsWith(".threads.net")
-                || host.equals("threads.com") || host.endsWith(".threads.com")) {
-            openThreadsInBrowser(url);
+        boolean instagramHost = host.equals("instagram.com") || host.endsWith(".instagram.com");
+        boolean threadsHost = host.equals("threads.net") || host.endsWith(".threads.net")
+                || host.equals("threads.com") || host.endsWith(".threads.com");
+        if (instagramHost || threadsHost) {
+            if (targetTvIp.isEmpty()) {
+                Toast.makeText(this, "يرجى تعيين عنوان IP الشاشة أولاً", Toast.LENGTH_LONG).show();
+                finish();
+                return;
+            }
+            // Reuse the existing hidden media-capture and A/V pairing pipeline.
+            // ShareActivity stays translucent; BrowserActivity is never launched.
+            startPlatformSniffer(url, "threads", 25000L, false);
             return;
         }
 
@@ -1005,7 +1003,11 @@ public class ShareActivity extends Activity {
                 } else if (openBrowserOnTimeout) {
                     openTikTokLiveInBrowser(url);
                 } else if ("threads".equals(platformType)) {
-                    openThreadsInBrowser(url);
+                    // Social share capture is headless: never expose BrowserActivity
+                    // or ask the user to select a captured URL manually.
+                    Toast.makeText(ShareActivity.this,
+                            "لم يتم العثور على مسار فيديو صالح في المشاركة", Toast.LENGTH_SHORT).show();
+                    finish();
                 } else {
                     Toast.makeText(ShareActivity.this, "تعذر القنص المباشر، جرب فتحه بالمتصفح", Toast.LENGTH_SHORT).show();
                     finish();
@@ -1352,13 +1354,13 @@ public class ShareActivity extends Activity {
                 destroyWebView();
             });
         } else {
-            // Audio alone is not a playable video. Fall back to the in-app browser
-            // rather than sending a black/audio-only playback request to Receiver.
+            // Audio alone is never sent as video. Keep the share flow headless.
             isCaptured = true;
-            final String fallback = threadsSharedUrl;
             mainHandler.post(() -> {
                 destroyWebView();
-                openThreadsInBrowser(fallback);
+                Toast.makeText(ShareActivity.this,
+                        "المشاركة لم توفر مسار فيديو صالحًا؛ لم يتم إرسال صوت منفرد", Toast.LENGTH_LONG).show();
+                finish();
             });
         }
     }
