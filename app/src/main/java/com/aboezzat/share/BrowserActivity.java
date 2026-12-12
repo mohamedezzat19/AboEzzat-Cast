@@ -265,7 +265,6 @@ public class BrowserActivity extends Activity {
             Uri uri = Uri.parse(url);
             String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase();
             String path = uri.getPath() == null ? "" : uri.getPath().toLowerCase();
-            if (isThreadsOrInstagramPage(url)) return hiddenSocialCapture;
             if (host.equals("youtube.com") || host.endsWith(".youtube.com")
                     || host.equals("youtu.be") || host.equals("youtube-nocookie.com")
                     || host.endsWith(".youtube-nocookie.com")) return false;
@@ -1417,7 +1416,7 @@ public class BrowserActivity extends Activity {
                 // capture key only when the request itself looks like a media/player request.
                 boolean genericNetworkCandidate = false;
                 if (view == activeWebView && isGenericAutoSniffActive()
-                        && (!dedicatedSocialPage || hiddenSocialCapture) && !isYouTubePageUrl(requestPageUrl)
+                        && !dedicatedSocialPage && !isYouTubePageUrl(requestPageUrl)
                         && !isDramaLivePage(requestPageUrl) && !isTikTokLivePage(requestPageUrl)
                         && "GET".equalsIgnoreCase(request.getMethod())) {
                     Map<String, String> candidateHeaders = request.getRequestHeaders();
@@ -1484,7 +1483,7 @@ public class BrowserActivity extends Activity {
                 // YouTube uses its dedicated NewPipe extractor below. Its resource
                 // requests include tracking, QoE, SABR and transient transport URLs;
                 // none of those belong in the user's playable-link list.
-                if ((!dedicatedSocialPage || hiddenSocialCapture) && !isYouTubePageUrl(requestPageUrl) && view == activeWebView
+                if (!dedicatedSocialPage && !isYouTubePageUrl(requestPageUrl) && view == activeWebView
                         && (!activePlaybackKey.isEmpty() || tikTokLiveNetworkCapture
                         || tikTokVodDirectMedia || genericNetworkCandidate)) {
                     if (tikTokLiveNetworkCapture && activePlaybackKey.isEmpty()
@@ -1893,6 +1892,7 @@ public class BrowserActivity extends Activity {
                 "function area(v){try{var r=v.getBoundingClientRect();var w=Math.max(0,Math.min(innerWidth,r.right)-Math.max(0,r.left));" +
                 "var h=Math.max(0,Math.min(innerHeight,r.bottom)-Math.max(0,r.top));return w*h;}catch(e){return 0;}}" +
                 "function visible(v){return area(v)>Math.max(12000,(innerWidth*innerHeight)*0.025);}" +
+                (hiddenSocialCapture ? "if(isThreadsHost||isInstagramHost){var __aboSocialPlay=function(){try{var vv=[].slice.call(document.querySelectorAll('video'));for(var vi=0;vi<vv.length;vi++){var v=vv[vi];if(visible(v)&&v.paused&&!v.ended){try{v.muted=true;v.defaultMuted=true;v.playsInline=true;var p=v.play();if(p&&p.catch)p.catch(function(){});}catch(e){}}}}catch(e){}};__aboSocialPlay();setInterval(__aboSocialPlay,650);}" : "") +
                 "function bridgeStart(v,key){var t=titleFor(v),p=posterFor(v);" +
                 "if(isYouTubeHost){try{var yu=new URL(location.href),yi=yu.searchParams.get('v')||'';if(!yi){var yp=yu.pathname.match(/\\/(?:live|shorts|embed|v)\\/([A-Za-z0-9_-]{11})/);if(yp)yi=yp[1];if(yu.hostname==='youtu.be')yi=yu.pathname.split('/').filter(Boolean)[0]||'';}if(/^[A-Za-z0-9_-]{11}$/.test(yi))key='youtube:'+yi;}catch(e){}}" +
                 "if(key!==activeKey){activeKey=key;activeSince=performance.now()-((isThreadsHost||isInstagramHost)?4000:1800);if(!isYouTubeHost)seenResources={};window.AboEzzatBridge.onActiveVideoChanged(key,t,p);}else if(isTikTokLivePage){window.AboEzzatBridge.onActiveVideoChanged(key,t,p);}" +
@@ -2026,7 +2026,6 @@ public class BrowserActivity extends Activity {
                 "}catch(e){}}" +
                 "function scan(w,seen,isTop){try{if(!w||seen.indexOf(w)!==-1)return false;seen.push(w);var d=w.document;if(!d)return false;" +
                 "var vs=[].slice.call(d.querySelectorAll('video'));" +
-                (hiddenSocialCapture ? "vs.forEach(function(v){if(visible(v)&&v.paused){try{v.muted=true;v.defaultMuted=true;v.playsInline=true;var p=v.play();if(p&&p.catch)p.catch(function(){});}catch(e){}}});" : "") +
                 "var active=vs.filter(function(v){return !v.paused&&!v.ended&&v.readyState>=2&&visible(v);});" +
                 "active.sort(function(a,b){return area(b)-area(a);});" +
                 "if(active.length){var v=active[0],u=v.currentSrc||v.src||v.getAttribute('src')||'';if(/^https?:/i.test(u)){" +
