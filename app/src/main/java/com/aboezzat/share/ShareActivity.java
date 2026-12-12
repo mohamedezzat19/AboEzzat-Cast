@@ -342,7 +342,7 @@ public class ShareActivity extends Activity {
             }
             // Reuse BrowserActivity's established active-player, network, audio/video
             // pairing and Receiver-cast engine. Only its browser UI is hidden.
-            Intent hiddenCapture = new Intent(this, BrowserActivity.class);
+            Intent hiddenCapture = new Intent(this, HiddenBrowserActivity.class);
             hiddenCapture.putExtra("url", url);
             hiddenCapture.putExtra("hidden_social_capture", true);
             try {
