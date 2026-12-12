@@ -4829,7 +4829,14 @@ public class BrowserActivity extends Activity {
             receiverClient.newCall(req).enqueue(new Callback() {
                 private void finishSend(boolean accepted, String detail) {
                     runOnUiThread(() -> {
-                    if (!hiddenSocialCapture) {
+                    if (hiddenSocialCapture) {
+                        // Hidden Instagram/Threads capture should still give the user
+                        // the same visible success confirmation as every manual send.
+                        Toast.makeText(BrowserActivity.this,
+                                accepted ? "تم الإرسال ✅"
+                                        : "فشل الإرسال ❌: " + detail,
+                                accepted ? Toast.LENGTH_SHORT : Toast.LENGTH_LONG).show();
+                    } else {
                         Toast.makeText(BrowserActivity.this,
                                 accepted ? (queueMode == null ? "✅ تم استلام الطلب بواسطة الريسيفر"
                                         : "✅ تمت إضافة الرابط إلى قائمة التشغيل")
