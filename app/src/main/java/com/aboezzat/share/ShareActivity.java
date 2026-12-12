@@ -347,7 +347,7 @@ public class ShareActivity extends Activity {
             debugBrowser.putExtra("hidden_social_capture", true);
             // Instagram extraction is confirmed: run it fully hidden.
             // Keep Threads visible temporarily so its desktop-UA capture can be tested.
-            debugBrowser.putExtra("hidden_social_debug", threadsHost);
+            debugBrowser.putExtra("hidden_social_debug", false);
             try {
                 startActivity(debugBrowser);
                 overridePendingTransition(0, 0);
