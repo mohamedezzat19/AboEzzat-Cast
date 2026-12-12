@@ -1202,9 +1202,9 @@ public class ShareActivity extends Activity {
         }
 
         if ("threads".equals(platformType)) {
-            // HLS master playlists carry their own audio/video tracks. Send the
-            // active post's manifest directly instead of waiting for a separate MP4 pair.
-            if (isThreadsSharePage() && lower.matches(".*\\.m3u8(?:[?#].*)?$")) {
+            // HLS/DASH manifests carry their own audio/video track references.
+            // Send the active post's manifest directly instead of waiting for an MP4 pair.
+            if (isThreadsSharePage() && lower.matches(".*\\.(m3u8|mpd)(?:[?#].*)?$")) {
                 isCaptured = true;
                 mainHandler.post(() -> {
                     sendToTv(targetTvIp, reqUrl, false);
