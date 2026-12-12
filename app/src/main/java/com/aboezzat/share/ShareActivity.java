@@ -952,7 +952,7 @@ public class ShareActivity extends Activity {
                         "           if (!/^https?:\\/\\//i.test(url)) return; " +
                         "           var low = url.toLowerCase(); " +
                         "           if (low.indexOf('pull-') < 0 && low.indexOf('.m3u8') < 0 && low.indexOf('.flv') < 0" +
-                        ("threads".equals(platformType) ? " && low.indexOf('.mp4') < 0 && low.indexOf('.mpd') < 0 && low.indexOf('mime_type=video') < 0 && low.indexOf('mime-type=video') < 0 && low.indexOf('mime=video') < 0 && low.indexOf('video_playback') < 0 && low.indexOf('video/tos') < 0 && low.indexOf('/video/') < 0" : "") +
+                        ("threads".equals(platformType) && isThreadsSharePage() ? " && low.indexOf('.mp4') < 0 && low.indexOf('.mpd') < 0 && low.indexOf('mime_type=video') < 0 && low.indexOf('mime-type=video') < 0 && low.indexOf('mime=video') < 0 && low.indexOf('video_playback') < 0 && low.indexOf('video/tos') < 0 && low.indexOf('/video/') < 0" : "") +
                         ") return; " +
                         "           if (seen[url]) return; " +
                         "           seen[url] = true; " +
@@ -1204,7 +1204,7 @@ public class ShareActivity extends Activity {
         if ("threads".equals(platformType)) {
             // HLS master playlists carry their own audio/video tracks. Send the
             // active post's manifest directly instead of waiting for a separate MP4 pair.
-            if (lower.matches(".*\\.m3u8(?:[?#].*)?$")) {
+            if (isThreadsSharePage() && lower.matches(".*\\.m3u8(?:[?#].*)?$")) {
                 isCaptured = true;
                 mainHandler.post(() -> {
                     sendToTv(targetTvIp, reqUrl, false);
@@ -1346,6 +1346,19 @@ public class ShareActivity extends Activity {
             boolean mediaPath = path.contains("/v/") || path.contains("/video/")
                     || path.contains("/reel/");
             return "https".equalsIgnoreCase(uri.getScheme()) && cdnHost && mp4 && mediaPath;
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private boolean isThreadsSharePage() {
+        if (threadsSharedUrl == null || threadsSharedUrl.isEmpty()) return false;
+        try {
+            String host = Uri.parse(threadsSharedUrl).getHost();
+            if (host == null) return false;
+            host = host.toLowerCase(Locale.ROOT);
+            return host.equals("threads.net") || host.endsWith(".threads.net")
+                    || host.equals("threads.com") || host.endsWith(".threads.com");
         } catch (Exception ignored) {
             return false;
         }
