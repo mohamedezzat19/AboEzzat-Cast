@@ -345,7 +345,9 @@ public class ShareActivity extends Activity {
             Intent debugBrowser = new Intent(this, HiddenBrowserActivity.class);
             debugBrowser.putExtra("url", url);
             debugBrowser.putExtra("hidden_social_capture", true);
-            debugBrowser.putExtra("hidden_social_debug", true);
+            // Instagram extraction is confirmed: run it fully hidden.
+            // Keep Threads visible temporarily so its desktop-UA capture can be tested.
+            debugBrowser.putExtra("hidden_social_debug", threadsHost);
             try {
                 startActivity(debugBrowser);
                 overridePendingTransition(0, 0);
