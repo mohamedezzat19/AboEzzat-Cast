@@ -1148,11 +1148,11 @@ public class BrowserActivity extends Activity {
 
         // Instagram share capture gets a desktop identity before its first request.
         // All ordinary browsing and every other social platform keep their existing UA.
-        if (hiddenSocialCapture && isInstagramPageUrl(url)) {
+        if (hiddenSocialCapture && (isInstagramPageUrl(url) || isThreadsPageUrl(url))) {
             settings.setUserAgentString(getInstagramDesktopUserAgent());
             settings.setUseWideViewPort(true);
             settings.setLoadWithOverviewMode(false);
-            Log.d(TAG, "Instagram diagnostic using desktop UA: " + settings.getUserAgentString());
+            Log.d(TAG, "Instagram/Threads hidden capture using desktop UA: " + settings.getUserAgentString());
         } else {
             settings.setUserAgentString(getConfiguredUserAgent());
         }
@@ -1349,7 +1349,8 @@ public class BrowserActivity extends Activity {
                 // (snssdk://) and can end in ERR_CONNECTION_RESET inside Android WebView.
                 // Keep the user in TikTok Web and let its own SPA/player handle the item.
                 String currentUrl = view == null ? activePageUrl : view.getUrl();
-                if (view != null && hiddenSocialCapture && isInstagramPageUrl(targetUrl)) {
+                if (view != null && hiddenSocialCapture
+                        && (isInstagramPageUrl(targetUrl) || isThreadsPageUrl(targetUrl))) {
                     view.getSettings().setUserAgentString(getInstagramDesktopUserAgent());
                     view.getSettings().setUseWideViewPort(true);
                     view.getSettings().setLoadWithOverviewMode(false);
@@ -1388,7 +1389,8 @@ public class BrowserActivity extends Activity {
                 homeBridgeWebView = null;
                 String lower = targetUrl == null ? "" : targetUrl.toLowerCase(Locale.ROOT);
                 String currentUrl = view == null ? activePageUrl : view.getUrl();
-                if (view != null && hiddenSocialCapture && isInstagramPageUrl(targetUrl)) {
+                if (view != null && hiddenSocialCapture
+                        && (isInstagramPageUrl(targetUrl) || isThreadsPageUrl(targetUrl))) {
                     view.getSettings().setUserAgentString(getInstagramDesktopUserAgent());
                     view.getSettings().setUseWideViewPort(true);
                     view.getSettings().setLoadWithOverviewMode(false);
@@ -1665,7 +1667,8 @@ public class BrowserActivity extends Activity {
                         youtubeCastPendingFor = "";
                     }
                 }
-                if (loadedUrl != null && hiddenSocialCapture && isInstagramPageUrl(loadedUrl)) {
+                if (loadedUrl != null && hiddenSocialCapture
+                        && (isInstagramPageUrl(loadedUrl) || isThreadsPageUrl(loadedUrl))) {
                     view.getSettings().setUserAgentString(getInstagramDesktopUserAgent());
                     view.getSettings().setUseWideViewPort(true);
                     view.getSettings().setLoadWithOverviewMode(false);
@@ -2038,6 +2041,17 @@ public class BrowserActivity extends Activity {
             if (host == null) return false;
             host = host.toLowerCase(Locale.ROOT);
             return host.equals("instagram.com") || host.endsWith(".instagram.com");
+        } catch (Exception ignored) { return false; }
+    }
+
+    private boolean isThreadsPageUrl(String value) {
+        if (value == null || value.trim().isEmpty()) return false;
+        try {
+            String host = Uri.parse(value).getHost();
+            if (host == null) return false;
+            host = host.toLowerCase(Locale.ROOT);
+            return host.equals("threads.net") || host.endsWith(".threads.net")
+                    || host.equals("threads.com") || host.endsWith(".threads.com");
         } catch (Exception ignored) { return false; }
     }
 
@@ -3436,7 +3450,7 @@ public class BrowserActivity extends Activity {
         etUrl.setText(target);
         // Set TikTok's Android identity before its first document request.
         // All other sites retain their configured User-Agent behavior.
-        if (hiddenSocialCapture && isInstagramPageUrl(target)) {
+        if (hiddenSocialCapture && (isInstagramPageUrl(target) || isThreadsPageUrl(target))) {
             current.getSettings().setSupportMultipleWindows(false);
             current.getSettings().setUseWideViewPort(true);
             current.getSettings().setLoadWithOverviewMode(false);
