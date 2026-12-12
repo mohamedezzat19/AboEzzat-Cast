@@ -100,6 +100,11 @@ public class BrowserActivity extends Activity {
     // Volatile snapshots shared with WebView worker / JavaScript bridge threads.
     private volatile WebView activeWebView;
     private volatile String activePageUrl = "";
+    // Share-sheet Threads/Instagram capture reuses this BrowserActivity engine without showing browser chrome.
+    private boolean hiddenSocialCapture = false;
+    private boolean hiddenSocialCastStarted = false;
+    private final android.os.Handler hiddenSocialHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private Runnable hiddenSocialAutoCastRunnable;
     // Canonical YouTube watch URL reported by the page itself; WebView navigation callbacks
     // alone miss YouTube SPA transitions from the home feed to an in-page video player.
     private volatile String activeYouTubeWatchUrl = "";
@@ -260,6 +265,7 @@ public class BrowserActivity extends Activity {
             Uri uri = Uri.parse(url);
             String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase();
             String path = uri.getPath() == null ? "" : uri.getPath().toLowerCase();
+            if (isThreadsOrInstagramPage(url)) return hiddenSocialCapture;
             if (host.equals("youtube.com") || host.endsWith(".youtube.com")
                     || host.equals("youtu.be") || host.equals("youtube-nocookie.com")
                     || host.endsWith(".youtube-nocookie.com")) return false;
@@ -466,6 +472,20 @@ public class BrowserActivity extends Activity {
         rootLayout.addView(appNavigation);
 
         setContentView(rootLayout);
+
+        hiddenSocialCapture = getIntent() != null
+                && getIntent().getBooleanExtra("hidden_social_capture", false);
+        if (hiddenSocialCapture) {
+            // Keep the WebView attached and active, but expose no browser controls or page pixels.
+            topBar.setVisibility(View.GONE);
+            progressBar.setVisibility(View.GONE);
+            bottomBar.setVisibility(View.GONE);
+            appNavigation.setVisibility(View.GONE);
+            rootLayout.setBackgroundColor(Color.TRANSPARENT);
+            getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+            getWindow().setFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE);
+        }
 
         String startUrl = "about:home";
         if (getIntent() != null) {
@@ -1037,6 +1057,12 @@ public class BrowserActivity extends Activity {
 
         webView.setFocusable(true);
         webView.setFocusableInTouchMode(true);
+        if (hiddenSocialCapture) {
+            webView.setAlpha(0.01f);
+            webView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            webView.setFocusable(false);
+            webView.setFocusableInTouchMode(false);
+        }
         webView.requestFocus(View.FOCUS_DOWN);
         webView.setOnTouchListener((v, event) -> {
             switch (event.getAction()) {
@@ -1385,7 +1411,7 @@ public class BrowserActivity extends Activity {
                 // capture key only when the request itself looks like a media/player request.
                 boolean genericNetworkCandidate = false;
                 if (view == activeWebView && isGenericAutoSniffActive()
-                        && !dedicatedSocialPage && !isYouTubePageUrl(requestPageUrl)
+                        && (!dedicatedSocialPage || hiddenSocialCapture) && !isYouTubePageUrl(requestPageUrl)
                         && !isDramaLivePage(requestPageUrl) && !isTikTokLivePage(requestPageUrl)
                         && "GET".equalsIgnoreCase(request.getMethod())) {
                     Map<String, String> candidateHeaders = request.getRequestHeaders();
@@ -1452,7 +1478,7 @@ public class BrowserActivity extends Activity {
                 // YouTube uses its dedicated NewPipe extractor below. Its resource
                 // requests include tracking, QoE, SABR and transient transport URLs;
                 // none of those belong in the user's playable-link list.
-                if (!dedicatedSocialPage && !isYouTubePageUrl(requestPageUrl) && view == activeWebView
+                if ((!dedicatedSocialPage || hiddenSocialCapture) && !isYouTubePageUrl(requestPageUrl) && view == activeWebView
                         && (!activePlaybackKey.isEmpty() || tikTokLiveNetworkCapture
                         || tikTokVodDirectMedia || genericNetworkCandidate)) {
                     if (tikTokLiveNetworkCapture && activePlaybackKey.isEmpty()
@@ -2288,6 +2314,34 @@ public class BrowserActivity extends Activity {
         }
     }
 
+    private void scheduleHiddenSocialAutoCast() {
+        if (!hiddenSocialCapture || hiddenSocialCastStarted) return;
+        runOnUiThread(() -> {
+            if (!hiddenSocialCapture || hiddenSocialCastStarted) return;
+            if (hiddenSocialAutoCastRunnable != null) hiddenSocialHandler.removeCallbacks(hiddenSocialAutoCastRunnable);
+            hiddenSocialAutoCastRunnable = () -> {
+                if (!hiddenSocialCapture || hiddenSocialCastStarted || isFinishing() || isDestroyed()) return;
+                CapturedMedia bestVideo = null;
+                CapturedMedia bestAudio = null;
+                synchronized (capturedList) {
+                    for (CapturedMedia item : capturedList) {
+                        if (!item.isSelected || isBlockedAdUrl(item.url)) continue;
+                        if (item.mediaType == 1 && (bestVideo == null
+                                || capturedVideoQualityScore(item.url) > capturedVideoQualityScore(bestVideo.url))) bestVideo = item;
+                        else if (item.mediaType == 2 && (bestAudio == null
+                                || capturedUrlConfidence(item.url, 2) > capturedUrlConfidence(bestAudio.url, 2))) bestAudio = item;
+                    }
+                }
+                if (bestVideo == null) return;
+                hiddenSocialCastStarted = true;
+                castToTv(bestVideo.url, bestAudio == null ? null : bestAudio.url,
+                        bestVideo.requestHeaders, bestVideo.maxVideoHeight);
+            };
+            // Wait for late DASH audio and MP4 track verification; every newly captured track resets this quiet window.
+            hiddenSocialHandler.postDelayed(hiddenSocialAutoCastRunnable, 5000L);
+        });
+    }
+
     private void clearCapturedMedia() {
         synchronized (capturedList) {
             capturedList.clear();
@@ -2569,6 +2623,7 @@ public class BrowserActivity extends Activity {
         }
 
         if (added) {
+            if (hiddenSocialCapture) scheduleHiddenSocialAutoCast();
             runOnUiThread(() -> {
                 btnCast.setVisibility(View.VISIBLE);
                 btnCast.setText("📺 " + capturedList.size());
@@ -4435,7 +4490,9 @@ public class BrowserActivity extends Activity {
                 final boolean hasKnownStatus = statusKnown;
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
-                    if (!hasKnownStatus) {
+                    if (hiddenSocialCapture) {
+                        sendBrowserCastRequest(receiverClient, endpoint, mediaUrl, audioUrl, capturedHeaders, null, maxVideoHeight);
+                    } else if (!hasKnownStatus) {
                         // HTTP errors or malformed status are treated as unknown, not idle.
                         showBrowserCastChoiceDialog(
                                 () -> sendBrowserCastRequest(receiverClient, endpoint, mediaUrl, audioUrl, capturedHeaders, null, maxVideoHeight),
@@ -4605,11 +4662,20 @@ public class BrowserActivity extends Activity {
             }
             receiverClient.newCall(req).enqueue(new Callback() {
                 private void finishSend(boolean accepted, String detail) {
-                    runOnUiThread(() -> Toast.makeText(BrowserActivity.this,
-                            accepted ? (queueMode == null ? "✅ تم استلام الطلب بواسطة الريسيفر"
-                                    : "✅ تمت إضافة الرابط إلى قائمة التشغيل")
-                                    : "❌ لم يستقبل الريسيفر الطلب: " + detail,
-                            Toast.LENGTH_LONG).show());
+                    runOnUiThread(() -> {
+                    if (!hiddenSocialCapture) {
+                        Toast.makeText(BrowserActivity.this,
+                                accepted ? (queueMode == null ? "✅ تم استلام الطلب بواسطة الريسيفر"
+                                        : "✅ تمت إضافة الرابط إلى قائمة التشغيل")
+                                        : "❌ لم يستقبل الريسيفر الطلب: " + detail,
+                                Toast.LENGTH_LONG).show();
+                    }
+                    if (hiddenSocialCapture) {
+                        hiddenSocialCapture = false;
+                        if (hiddenSocialAutoCastRunnable != null) hiddenSocialHandler.removeCallbacks(hiddenSocialAutoCastRunnable);
+                        finish();
+                    }
+                });
                 }
                 @Override public void onFailure(Call call, IOException error) {
                     finishSend(false, error == null ? "فشل الاتصال" : error.getMessage());
@@ -5142,6 +5208,7 @@ public class BrowserActivity extends Activity {
             pendingGeolocationCallback = null;
             pendingGeolocationOrigin = "";
         }
+        if (hiddenSocialAutoCastRunnable != null) hiddenSocialHandler.removeCallbacks(hiddenSocialAutoCastRunnable);
         if (customView != null) hideHtml5FullScreen();
         for (WebView tab : new ArrayList<>(tabList)) {
             if (tab == null) continue;
