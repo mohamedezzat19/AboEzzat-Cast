@@ -951,7 +951,9 @@ public class ShareActivity extends Activity {
                         "           if (!url || typeof url !== 'string') return; " +
                         "           if (!/^https?:\\/\\//i.test(url)) return; " +
                         "           var low = url.toLowerCase(); " +
-                        "           if (low.indexOf('pull-') < 0 && low.indexOf('.m3u8') < 0 && low.indexOf('.flv') < 0) return; " +
+                        "           if (low.indexOf('pull-') < 0 && low.indexOf('.m3u8') < 0 && low.indexOf('.flv') < 0" +
+                        ("threads".equals(platformType) ? " && low.indexOf('.mp4') < 0 && low.indexOf('.mpd') < 0 && low.indexOf('mime_type=video') < 0 && low.indexOf('mime-type=video') < 0 && low.indexOf('mime=video') < 0 && low.indexOf('video_playback') < 0 && low.indexOf('video/tos') < 0 && low.indexOf('/video/') < 0" : "") +
+                        ") return; " +
                         "           if (seen[url]) return; " +
                         "           seen[url] = true; " +
                         "           try { window.MediaSniffer.onMediaFound(url); } catch(e){} " +
@@ -1200,9 +1202,17 @@ public class ShareActivity extends Activity {
         }
 
         if ("threads".equals(platformType)) {
+            // HLS master playlists carry their own audio/video tracks. Send the
+            // active post's manifest directly instead of waiting for a separate MP4 pair.
+            if (lower.matches(".*\\.m3u8(?:[?#].*)?$")) {
+                isCaptured = true;
+                mainHandler.post(() -> {
+                    sendToTv(targetTvIp, reqUrl, false);
+                    destroyWebView();
+                });
             // Facebook CDN MP4s can be progressive A/V or audio-only MP4.
             // Inspect actual tracks rather than trusting the file extension.
-            if (isFacebookCdnMp4(reqUrl)) {
+            } else if (isFacebookCdnMp4(reqUrl)) {
                 probeThreadsMp4(reqUrl);
             } else if (isThreadsAudioResource(lower)) {
                 acceptThreadsTrack(reqUrl, 2);
