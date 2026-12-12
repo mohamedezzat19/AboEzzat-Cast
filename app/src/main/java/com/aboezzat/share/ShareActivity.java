@@ -340,16 +340,16 @@ public class ShareActivity extends Activity {
                 finish();
                 return;
             }
-            // Reuse BrowserActivity's established active-player, network, audio/video
-            // pairing and Receiver-cast engine. Only its browser UI is hidden.
-            Intent hiddenCapture = new Intent(this, HiddenBrowserActivity.class);
-            hiddenCapture.putExtra("url", url);
-            hiddenCapture.putExtra("hidden_social_capture", true);
+            // DEBUG: show the original BrowserActivity so the user can inspect
+            // the actual page, loading state, player and captured media list.
+            // Do not enable hidden mode or automatic hidden casting during diagnosis.
+            Intent visibleBrowser = new Intent(this, BrowserActivity.class);
+            visibleBrowser.putExtra("url", url);
             try {
-                startActivity(hiddenCapture);
+                startActivity(visibleBrowser);
                 overridePendingTransition(0, 0);
             } catch (Exception error) {
-                Toast.makeText(this, "تعذر تشغيل محرك الالتقاط المخفي", Toast.LENGTH_LONG).show();
+                Toast.makeText(this, "تعذر فتح المتصفح لمعاينة الاستخراج", Toast.LENGTH_LONG).show();
             }
             finish();
             return;
