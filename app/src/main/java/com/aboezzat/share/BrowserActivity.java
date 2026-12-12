@@ -1146,9 +1146,16 @@ public class BrowserActivity extends Activity {
         settings.setBuiltInZoomControls(true);
         settings.setDisplayZoomControls(false);
 
-        // Keep the established UA for existing sites. QFilm receives the current
-        // Android WebView Chromium UA (without the WebView marker) for compatibility.
-        settings.setUserAgentString(getConfiguredUserAgent());
+        // Instagram share capture gets a desktop identity before its first request.
+        // All ordinary browsing and every other social platform keep their existing UA.
+        if (hiddenSocialCapture && isInstagramPageUrl(url)) {
+            settings.setUserAgentString(getInstagramDesktopUserAgent());
+            settings.setUseWideViewPort(true);
+            settings.setLoadWithOverviewMode(false);
+            Log.d(TAG, "Instagram diagnostic using desktop UA: " + settings.getUserAgentString());
+        } else {
+            settings.setUserAgentString(getConfiguredUserAgent());
+        }
         settings.setGeolocationEnabled(true);
 
         CookieManager cookieManager = CookieManager.getInstance();
@@ -1342,6 +1349,13 @@ public class BrowserActivity extends Activity {
                 // (snssdk://) and can end in ERR_CONNECTION_RESET inside Android WebView.
                 // Keep the user in TikTok Web and let its own SPA/player handle the item.
                 String currentUrl = view == null ? activePageUrl : view.getUrl();
+                if (view != null && hiddenSocialCapture && isInstagramPageUrl(targetUrl)) {
+                    view.getSettings().setUserAgentString(getInstagramDesktopUserAgent());
+                    view.getSettings().setUseWideViewPort(true);
+                    view.getSettings().setLoadWithOverviewMode(false);
+                    view.loadUrl(targetUrl);
+                    return true;
+                }
                 if (view != null && isTikTokPageUrl(targetUrl)) {
                     // Apply the Android TikTok UA before the first network request.
                     // Returning false here can let WebView start navigation with the
@@ -1374,6 +1388,13 @@ public class BrowserActivity extends Activity {
                 homeBridgeWebView = null;
                 String lower = targetUrl == null ? "" : targetUrl.toLowerCase(Locale.ROOT);
                 String currentUrl = view == null ? activePageUrl : view.getUrl();
+                if (view != null && hiddenSocialCapture && isInstagramPageUrl(targetUrl)) {
+                    view.getSettings().setUserAgentString(getInstagramDesktopUserAgent());
+                    view.getSettings().setUseWideViewPort(true);
+                    view.getSettings().setLoadWithOverviewMode(false);
+                    view.loadUrl(targetUrl);
+                    return true;
+                }
                 if (view != null && isTikTokPageUrl(targetUrl)) {
                     view.getSettings().setUserAgentString(getTikTokCompatibleUserAgent());
                     view.loadUrl(targetUrl);
@@ -1632,7 +1653,11 @@ public class BrowserActivity extends Activity {
                         youtubeCastPendingFor = "";
                     }
                 }
-                if (loadedUrl != null && isTikTokPageUrl(loadedUrl)) {
+                if (loadedUrl != null && hiddenSocialCapture && isInstagramPageUrl(loadedUrl)) {
+                    view.getSettings().setUserAgentString(getInstagramDesktopUserAgent());
+                    view.getSettings().setUseWideViewPort(true);
+                    view.getSettings().setLoadWithOverviewMode(false);
+                } else if (loadedUrl != null && isTikTokPageUrl(loadedUrl)) {
                     view.getSettings().setUserAgentString(getTikTokCompatibleUserAgent());
                 } else if (loadedUrl != null && isYouTubePageUrl(loadedUrl)) {
                     // Use the actual system WebView Chromium version on YouTube;
@@ -1979,6 +2004,30 @@ public class BrowserActivity extends Activity {
     // changes history/location without a WebView onPageStarted callback. Report only the
     // actual visible YouTube watch URL so temporary googlevideo requests are never used
     // as the source page for extraction or casting.
+    // Instagram desktop identity is isolated to the share-sheet diagnostic WebView.
+    // Derive Chromium's version from this device instead of pinning an obsolete build.
+    private String getInstagramDesktopUserAgent() {
+        String ua = WebSettings.getDefaultUserAgent(this);
+        if (ua == null || ua.trim().isEmpty()) {
+            return "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
+        }
+        return ua.replaceFirst("\\(Linux; Android [^)]+\\)", "(Windows NT 10.0; Win64; x64)")
+                .replace("; wv", "")
+                .replace(" Version/4.0", "")
+                .replace(" Mobile", "")
+                .trim();
+    }
+
+    private boolean isInstagramPageUrl(String value) {
+        if (value == null || value.trim().isEmpty()) return false;
+        try {
+            String host = Uri.parse(value).getHost();
+            if (host == null) return false;
+            host = host.toLowerCase(Locale.ROOT);
+            return host.equals("instagram.com") || host.endsWith(".instagram.com");
+        } catch (Exception ignored) { return false; }
+    }
+
     private boolean isTikTokPageUrl(String value) {
         if (value == null) return false;
         try {
@@ -3340,7 +3389,12 @@ public class BrowserActivity extends Activity {
         etUrl.setText(target);
         // Set TikTok's Android identity before its first document request.
         // All other sites retain their configured User-Agent behavior.
-        if (isTikTokPageUrl(target)) {
+        if (hiddenSocialCapture && isInstagramPageUrl(target)) {
+            current.getSettings().setSupportMultipleWindows(false);
+            current.getSettings().setUseWideViewPort(true);
+            current.getSettings().setLoadWithOverviewMode(false);
+            current.getSettings().setUserAgentString(getInstagramDesktopUserAgent());
+        } else if (isTikTokPageUrl(target)) {
             current.getSettings().setSupportMultipleWindows(false);
             current.getSettings().setUserAgentString(getTikTokCompatibleUserAgent());
         } else if (isQFilmUrl(target)) {
