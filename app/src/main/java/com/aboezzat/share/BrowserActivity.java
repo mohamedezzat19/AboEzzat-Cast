@@ -2026,6 +2026,7 @@ public class BrowserActivity extends Activity {
                 "}catch(e){}}" +
                 "function scan(w,seen,isTop){try{if(!w||seen.indexOf(w)!==-1)return false;seen.push(w);var d=w.document;if(!d)return false;" +
                 "var vs=[].slice.call(d.querySelectorAll('video'));" +
+                (hiddenSocialCapture ? "vs.forEach(function(v){if(visible(v)&&v.paused){try{v.muted=true;v.defaultMuted=true;v.playsInline=true;var p=v.play();if(p&&p.catch)p.catch(function(){});}catch(e){}}});" : "") +
                 "var active=vs.filter(function(v){return !v.paused&&!v.ended&&v.readyState>=2&&visible(v);});" +
                 "active.sort(function(a,b){return area(b)-area(a);});" +
                 "if(active.length){var v=active[0],u=v.currentSrc||v.src||v.getAttribute('src')||'';if(/^https?:/i.test(u)){" +
