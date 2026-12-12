@@ -340,16 +340,17 @@ public class ShareActivity extends Activity {
                 finish();
                 return;
             }
-            // DEBUG: show the original BrowserActivity so the user can inspect
-            // the actual page, loading state, player and captured media list.
-            // Do not enable hidden mode or automatic hidden casting during diagnosis.
-            Intent visibleBrowser = new Intent(this, BrowserActivity.class);
-            visibleBrowser.putExtra("url", url);
+            // Open the dedicated hidden-capture WebView in visible diagnostic mode.
+            // Keep the original BrowserActivity chrome hidden; show only its page surface.
+            Intent debugBrowser = new Intent(this, HiddenBrowserActivity.class);
+            debugBrowser.putExtra("url", url);
+            debugBrowser.putExtra("hidden_social_capture", true);
+            debugBrowser.putExtra("hidden_social_debug", true);
             try {
-                startActivity(visibleBrowser);
+                startActivity(debugBrowser);
                 overridePendingTransition(0, 0);
             } catch (Exception error) {
-                Toast.makeText(this, "تعذر فتح المتصفح لمعاينة الاستخراج", Toast.LENGTH_LONG).show();
+                Toast.makeText(this, "تعذر فتح نافذة فحص المتصفح", Toast.LENGTH_LONG).show();
             }
             finish();
             return;
