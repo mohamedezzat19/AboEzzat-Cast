@@ -102,6 +102,9 @@ public class BrowserActivity extends Activity {
     private volatile String activePageUrl = "";
     // Share-sheet Threads/Instagram capture reuses this BrowserActivity engine without showing browser chrome.
     private boolean hiddenSocialCapture = false;
+    // Visible diagnostic mode for the dedicated hidden-browser WebView.
+    // It shows the page only, without the full browser chrome or auto-casting.
+    private boolean hiddenSocialDebug = false;
     private boolean hiddenSocialCastStarted = false;
     private final android.os.Handler hiddenSocialHandler = new android.os.Handler(android.os.Looper.getMainLooper());
     private Runnable hiddenSocialAutoCastRunnable;
@@ -474,22 +477,32 @@ public class BrowserActivity extends Activity {
 
         hiddenSocialCapture = getIntent() != null
                 && getIntent().getBooleanExtra("hidden_social_capture", false);
+        hiddenSocialDebug = hiddenSocialCapture && getIntent() != null
+                && getIntent().getBooleanExtra("hidden_social_debug", false);
         if (hiddenSocialCapture) {
-            // Keep the WebView attached and active, but expose no browser controls or page pixels.
+            // Dedicated social WebView: never show the full browser's address bar,
+            // tabs, controls or app navigation.
             topBar.setVisibility(View.GONE);
             progressBar.setVisibility(View.GONE);
             bottomBar.setVisibility(View.GONE);
             appNavigation.setVisibility(View.GONE);
-            rootLayout.setBackgroundColor(Color.TRANSPARENT);
-            getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
-            getWindow().setFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
-                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE);
-            hiddenSocialHandler.postDelayed(() -> {
-                if (hiddenSocialCapture && !hiddenSocialCastStarted) {
-                    hiddenSocialCapture = false;
-                    finish();
-                }
-            }, 60000L);
+            if (hiddenSocialDebug) {
+                // Diagnostic mode: keep only the page visible and interactive.
+                rootLayout.setBackgroundColor(Color.BLACK);
+                getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.BLACK));
+                getWindow().clearFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE);
+            } else {
+                rootLayout.setBackgroundColor(Color.TRANSPARENT);
+                getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+                getWindow().setFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+                        WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE);
+                hiddenSocialHandler.postDelayed(() -> {
+                    if (hiddenSocialCapture && !hiddenSocialCastStarted) {
+                        hiddenSocialCapture = false;
+                        finish();
+                    }
+                }, 60000L);
+            }
         }
 
         String startUrl = "about:home";
@@ -1062,11 +1075,16 @@ public class BrowserActivity extends Activity {
 
         webView.setFocusable(true);
         webView.setFocusableInTouchMode(true);
-        if (hiddenSocialCapture) {
+        if (hiddenSocialCapture && !hiddenSocialDebug) {
             webView.setAlpha(0.01f);
             webView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             webView.setFocusable(false);
             webView.setFocusableInTouchMode(false);
+        } else if (hiddenSocialDebug) {
+            webView.setAlpha(1.0f);
+            webView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+            webView.setFocusable(true);
+            webView.setFocusableInTouchMode(true);
         }
         webView.requestFocus(View.FOCUS_DOWN);
         webView.setOnTouchListener((v, event) -> {
@@ -2321,9 +2339,9 @@ public class BrowserActivity extends Activity {
     }
 
     private void scheduleHiddenSocialAutoCast() {
-        if (!hiddenSocialCapture || hiddenSocialCastStarted) return;
+        if (!hiddenSocialCapture || hiddenSocialDebug || hiddenSocialCastStarted) return;
         runOnUiThread(() -> {
-            if (!hiddenSocialCapture || hiddenSocialCastStarted) return;
+            if (!hiddenSocialCapture || hiddenSocialDebug || hiddenSocialCastStarted) return;
             if (hiddenSocialAutoCastRunnable != null) hiddenSocialHandler.removeCallbacks(hiddenSocialAutoCastRunnable);
             hiddenSocialAutoCastRunnable = () -> {
                 if (!hiddenSocialCapture || hiddenSocialCastStarted || isFinishing() || isDestroyed()) return;
