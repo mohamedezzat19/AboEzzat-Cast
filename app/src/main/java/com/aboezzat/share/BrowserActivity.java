@@ -485,6 +485,12 @@ public class BrowserActivity extends Activity {
             getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
             getWindow().setFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
                     WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE);
+            hiddenSocialHandler.postDelayed(() -> {
+                if (hiddenSocialCapture && !hiddenSocialCastStarted) {
+                    hiddenSocialCapture = false;
+                    finish();
+                }
+            }, 60000L);
         }
 
         String startUrl = "about:home";
