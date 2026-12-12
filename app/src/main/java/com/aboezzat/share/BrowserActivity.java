@@ -1433,6 +1433,13 @@ public class BrowserActivity extends Activity {
                 boolean tikTokLiveNetworkCapture = view == activeWebView
                         && isTikTokLivePage(requestPageUrl) && isGenericAutoSniffActive();
 
+                // Instagram and Threads use the same native request-level fallback as TikTok LIVE,
+                // but only after the dedicated page script has confirmed an actively playing video.
+                // This catches cross-origin CDN requests that Performance Resource Timing can miss.
+                boolean socialPlaybackNetworkCapture = view == activeWebView && dedicatedSocialPage
+                        && !activePlaybackKey.isEmpty()
+                        && "GET".equalsIgnoreCase(request.getMethod());
+
                 // TikTok VOD sometimes loads its signed MP4 CDN request from a player
                 // frame before the DOM video tracker can arm. Capture only a strong
                 // /video/tos/ media URL belonging to the current TikTok page; this
@@ -1522,7 +1529,8 @@ public class BrowserActivity extends Activity {
                 // YouTube uses its dedicated NewPipe extractor below. Its resource
                 // requests include tracking, QoE, SABR and transient transport URLs;
                 // none of those belong in the user's playable-link list.
-                if (!dedicatedSocialPage && !isYouTubePageUrl(requestPageUrl) && view == activeWebView
+                if ((!dedicatedSocialPage || socialPlaybackNetworkCapture)
+                        && !isYouTubePageUrl(requestPageUrl) && view == activeWebView
                         && (!activePlaybackKey.isEmpty() || tikTokLiveNetworkCapture
                         || tikTokVodDirectMedia || genericNetworkCandidate)) {
                     if (tikTokLiveNetworkCapture && activePlaybackKey.isEmpty()
@@ -1579,6 +1587,10 @@ public class BrowserActivity extends Activity {
                         } else if (lowerUrl.matches(".*\\.mp4(?:[?#].*)?$")) {
                             probeAndAddMp4(reqUrl, lastDiscoveredTitle, lastDiscoveredPoster,
                                     captureGenericRequestHeaders(request, reqUrl));
+                        } else if (socialPlaybackNetworkCapture
+                                && isSocialPlaybackRequestCandidate(request, reqUrl)) {
+                            probeUnknownVideoByContentType(reqUrl, lastDiscoveredTitle,
+                                    lastDiscoveredPoster, captureGenericRequestHeaders(request, reqUrl));
                         } else if (dramaLivePlayerActive && "GET".equalsIgnoreCase(request.getMethod())
                                 && (reqUrl.equals(activePlayerFrameUrl)
                                 || lowerUrl.matches(".*(\\.json(?:[?#].*)?|/api/|/get\\.php|/player/|/embed/|/stream/|manifest|playlist|source=|file=).*"))) {
@@ -2533,6 +2545,31 @@ public class BrowserActivity extends Activity {
         return result;
     }
 
+    // Keep the social network fallback narrow: only requests that look like actual
+    // video renditions are probed, never ordinary images, scripts, comments or analytics.
+    private boolean isSocialPlaybackRequestCandidate(WebResourceRequest request, String mediaUrl) {
+        if (request == null || mediaUrl == null || !mediaUrl.startsWith("http")
+                || isBlockedAdUrl(mediaUrl)) return false;
+        String lower = mediaUrl.toLowerCase(Locale.ROOT);
+        if (lower.matches(".*\\.(jpg|jpeg|png|webp|gif|bmp|svg|ts|m4s|js|css)(?:[?#].*)?$")) return false;
+        Map<String, String> headers = request.getRequestHeaders();
+        String accept = "";
+        String destination = "";
+        if (headers != null) {
+            for (Map.Entry<String, String> entry : headers.entrySet()) {
+                if (entry.getKey() == null) continue;
+                if ("accept".equalsIgnoreCase(entry.getKey())) accept = entry.getValue() == null ? "" : entry.getValue();
+                else if ("sec-fetch-dest".equalsIgnoreCase(entry.getKey())) destination = entry.getValue() == null ? "" : entry.getValue();
+            }
+        }
+        String a = accept.toLowerCase(Locale.ROOT);
+        return a.contains("video/") || "video".equalsIgnoreCase(destination)
+                || lower.matches(".*\\.(mp4|m4v|m3u8|mpd|webm|mov)(?:[?#].*)?$")
+                || lower.contains("mime_type=video") || lower.contains("mime-type=video")
+                || lower.contains("content_type=video") || lower.contains("video_dash")
+                || lower.contains("dash_ln_") || lower.contains("/video/");
+    }
+
     private int classifyCapturedMedia(String mediaUrl) {
         if (mediaUrl == null) return 0;
         String lower = mediaUrl.toLowerCase();
@@ -2699,7 +2736,16 @@ public class BrowserActivity extends Activity {
         }
 
         if (added) {
-            if (hiddenSocialCapture) scheduleHiddenSocialAutoCast();
+            if (hiddenSocialCapture) {
+                scheduleHiddenSocialAutoCast();
+                if (hiddenSocialDebug) {
+                    final int detectedCount;
+                    synchronized (capturedList) { detectedCount = capturedList.size(); }
+                    runOnUiThread(() -> Toast.makeText(BrowserActivity.this,
+                            "تم التقاط رابط فيديو (" + detectedCount + ")",
+                            Toast.LENGTH_SHORT).show());
+                }
+            }
             runOnUiThread(() -> {
                 btnCast.setVisibility(View.VISIBLE);
                 btnCast.setText("📺 " + capturedList.size());
