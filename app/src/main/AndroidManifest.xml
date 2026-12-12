@@ -81,6 +81,14 @@
             android:windowSoftInputMode="adjustResize" />
 
         <activity
+            android:name=".HiddenBrowserActivity"
+            android:configChanges="orientation|screenSize"
+            android:hardwareAccelerated="true"
+            android:exported="false"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
             android:name=".ShareActivity"
             android:theme="@android:style/Theme.Translucent.NoTitleBar"
             android:exported="true">
