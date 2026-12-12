@@ -4459,10 +4459,14 @@ public class BrowserActivity extends Activity {
             @Override public void onFailure(Call call, IOException error) {
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
-                    // Unknown status must never silently replace a possibly active session.
-                    showBrowserCastChoiceDialog(
-                            () -> sendBrowserCastRequest(receiverClient, endpoint, mediaUrl, audioUrl, capturedHeaders, null, maxVideoHeight),
-                            () -> sendBrowserCastRequest(receiverClient, endpoint, mediaUrl, audioUrl, capturedHeaders, "append", maxVideoHeight));
+                    if (hiddenSocialCapture) {
+                        sendBrowserCastRequest(receiverClient, endpoint, mediaUrl, audioUrl, capturedHeaders, null, maxVideoHeight);
+                    } else {
+                        // Unknown status must never silently replace a possibly active session.
+                        showBrowserCastChoiceDialog(
+                                () -> sendBrowserCastRequest(receiverClient, endpoint, mediaUrl, audioUrl, capturedHeaders, null, maxVideoHeight),
+                                () -> sendBrowserCastRequest(receiverClient, endpoint, mediaUrl, audioUrl, capturedHeaders, "append", maxVideoHeight));
+                    }
                 });
             }
             @Override public void onResponse(Call call, Response response) {
