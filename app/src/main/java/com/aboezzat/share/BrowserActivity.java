@@ -1916,7 +1916,7 @@ public class BrowserActivity extends Activity {
                 "var isTikTokHost=/(?:^|\\.)tiktok\\.com$/i.test(location.hostname||'');" +
                 "window.__aboTikTokRouteReset=function(){try{if(isTikTokHost){activeKey='';activeSince=performance.now();seenResources={};armed=true;if(performance.clearResourceTimings)performance.clearResourceTimings();}}catch(e){}};" +
                 "var isTikTokLivePage=/(?:^|\\.)tiktok\\.com$/i.test(location.hostname||'')&&/\\/live(?:[/?#]|$)/i.test(location.pathname||'');" +
-                "if(isThreadsHost||isTikTokHost||isTikTokLivePage){try{if(performance.setResourceTimingBufferSize)performance.setResourceTimingBufferSize(1500);}catch(e){}}" +
+                "if(isThreadsHost||isTikTokHost||isTikTokLivePage||isInstagramHost){try{if(performance.setResourceTimingBufferSize)performance.setResourceTimingBufferSize(1500);}catch(e){}}" +
                 "if(!isYouTubeHost){var style=document.getElementById('abo-ezzat-adblock');if(!style){style=document.createElement('style');style.id='abo-ezzat-adblock';" +
                 "style.innerHTML='.ytp-ad-overlay-container,.ytp-ad-message-container,ytd-promoted-sparkles-web-renderer,ytd-banner-promo-renderer,ytd-ad-slot-renderer,.ad-container,.ad-div,ytd-in-feed-ad-layout-renderer,ytm-promoted-sparkles-web-renderer,.ytp-ad-action-interstitial,[id^=\\\"google_ads_\\\"],iframe[src*=\\\"doubleclick\\\"]{display:none!important;width:0!important;height:0!important}';if(document.head)document.head.appendChild(style);}}" +
                 // YouTube: click only the native Skip Ad control once it is visible and enabled.
@@ -1955,24 +1955,25 @@ public class BrowserActivity extends Activity {
                 // Threads may preload DASH audio early; Instagram and other sites keep the original 10s window.
                 "if(!(isThreadsHost||isTikTokLivePage)&&now-e.startTime>10000)continue;" +
                 "if(/\\.(jpg|jpeg|png|webp|gif|bmp|svg|ts|m4s|js|css)(?:[?#]|$)/i.test(l))continue;" +
-                "var ig= isInstagramHost?instagramInfo(u):null;if(isInstagramHost&&(l.indexOf('/video/unified_cvc/')!==-1||!ig||!ig.id||!ig.tag))continue;" +
-                "var audio=/mime(?:_|-)?type=audio|mime=audio|type=audio|content[_-]?type=audio|dash_ln_heaac|audio_dash|\\.(aac|m4a|mp3|opus|ogg)(?:[?#]|$)/i.test(l)||(!!ig&&ig.tag.indexOf('_audio')>=0);" +
+                "var ig=isInstagramHost?instagramInfo(u):null;if(isInstagramHost&&l.indexOf('/video/unified_cvc/')!==-1)continue;" +
+                "var igTagged=!!(ig&&ig.id&&ig.tag),igFallbackVideo=isInstagramHost&&!igTagged&&(/mime(?:_|-)?type=video|mime=video|type=video|content[_-]?type=video|\\.mp4(?:[?#]|$)|video\\/mp4/i.test(l)),igFallbackAudio=isInstagramHost&&!igTagged&&(/mime(?:_|-)?type=audio|mime=audio|type=audio|content[_-]?type=audio|dash_ln_heaac|audio_dash|\\.(aac|m4a|mp3|opus|ogg)(?:[?#]|$)/i.test(l));if(isInstagramHost&&!igTagged&&!igFallbackVideo&&!igFallbackAudio)continue;" +
+                "var audio=/mime(?:_|-)?type=audio|mime=audio|type=audio|content[_-]?type=audio|dash_ln_heaac|audio_dash|\\.(aac|m4a|mp3|opus|ogg)(?:[?#]|$)/i.test(l)||(!!ig&&ig.tag.indexOf('_audio')>=0)||igFallbackAudio;" +
                 "var mp4Candidate=/\\.mp4(?:[?#]|$)/i.test(l);" +
-                "var video=/mime(?:_|-)?type=video|mime=video|type=video|content[_-]?type=video|video\\/tos|pull-|videoplayback|\\.(m4v|m3u8|mpd|webm|flv|mov)(?:[?#]|$)/i.test(l)||(!!ig&&mp4Candidate&&!!ig.id&&ig.tag.indexOf('_audio')<0);" +
+                "var video=/mime(?:_|-)?type=video|mime=video|type=video|content[_-]?type=video|video\\/tos|pull-|videoplayback|\\.(m4v|m3u8|mpd|webm|flv|mov)(?:[?#]|$)/i.test(l)||(!!ig&&mp4Candidate&&!!ig.id&&ig.tag.indexOf('_audio')<0)||igFallbackVideo;" +
                 "if(!audio&&!video&&!mp4Candidate)continue;" +
                 "var score=(e.initiatorType==='video'||e.initiatorType==='media'?40:0)+(now-e.startTime<8000?20:0)+" +
                 "(/\\.(m3u8|mpd)(?:[?#]|$)/i.test(l)?25:0);" +
-                "var item={url:u,score:score,time:e.startTime,assetId:ig?ig.id:''};if(isThreadsHost)seenResources[u]=true;" +
+                "var item={url:u,score:score,time:e.startTime,assetId:ig?ig.id:'',candidate:!!(isInstagramHost&&mp4Candidate&&!igTagged)};if(isThreadsHost)seenResources[u]=true;" +
                 "if(audio){if(isInstagramHost){if(item.assetId)audioTracks.push(item);}else if(!bestAudio||item.score>bestAudio.score||(item.score===bestAudio.score&&item.time>bestAudio.time))bestAudio=item;}" +
                 "else if(video&&!videoTracks.some(function(x){return x.url===u;})){videoTracks.push(item);}" +
                 "else if(mp4Candidate&&!isInstagramHost)window.AboEzzatBridge.onCapturedCandidateTrack(u,titleFor(v),posterFor(v));" +
                 "}" +
                 "if(isInstagramHost){var chosenId=activeInstagramInfo&&activeInstagramInfo.id?activeInstagramInfo.id:'';" +
                 "if(!chosenId){var ids={};for(var gi=0;gi<videoTracks.length;gi++){if(videoTracks[gi].assetId)ids[videoTracks[gi].assetId]=true;}var only=Object.keys(ids);if(only.length===1)chosenId=only[0];}" +
-                "if(chosenId){videoTracks=videoTracks.filter(function(x){return x.assetId===chosenId;});audioTracks=audioTracks.filter(function(x){return x.assetId===chosenId;});}else{videoTracks=[];audioTracks=[];}" +
+                "if(chosenId){videoTracks=videoTracks.filter(function(x){return x.assetId===chosenId;});audioTracks=audioTracks.filter(function(x){return x.assetId===chosenId;});}else{videoTracks=videoTracks.filter(function(x){return !x.assetId;});videoTracks.sort(function(a,b){return b.score-a.score||b.time-a.time;});videoTracks=videoTracks.slice(0,1);audioTracks=[];}" +
                 "if(audioTracks.length){audioTracks.sort(function(a,b){return b.score-a.score||b.time-a.time;});bestAudio=audioTracks[0];}}" +
                 "videoTracks.sort(function(a,b){return b.score-a.score||b.time-a.time;});" +
-                "for(var j=0;j<Math.min(videoTracks.length,isInstagramHost?1:2);j++)window.AboEzzatBridge.onCapturedVideoTrack(videoTracks[j].url,titleFor(v),posterFor(v));" +
+                "for(var j=0;j<Math.min(videoTracks.length,isInstagramHost?1:2);j++){if(videoTracks[j].candidate)window.AboEzzatBridge.onCapturedCandidateTrack(videoTracks[j].url,titleFor(v),posterFor(v));else window.AboEzzatBridge.onCapturedVideoTrack(videoTracks[j].url,titleFor(v),posterFor(v));}" +
                 "if(bestAudio)window.AboEzzatBridge.onCapturedAudioTrack(bestAudio.url,titleFor(v),posterFor(v));" +
                 "}catch(e){}}" +
                 "function pick(){try{var vids=[].slice.call(document.querySelectorAll('video'));" +
@@ -2390,9 +2391,9 @@ public class BrowserActivity extends Activity {
     }
 
     private void scheduleHiddenSocialAutoCast() {
-        if (!hiddenSocialCapture || hiddenSocialDebug || hiddenSocialCastStarted) return;
+        if (!hiddenSocialCapture || hiddenSocialCastStarted) return;
         runOnUiThread(() -> {
-            if (!hiddenSocialCapture || hiddenSocialDebug || hiddenSocialCastStarted) return;
+            if (!hiddenSocialCapture || hiddenSocialCastStarted) return;
             if (hiddenSocialAutoCastRunnable != null) hiddenSocialHandler.removeCallbacks(hiddenSocialAutoCastRunnable);
             hiddenSocialAutoCastRunnable = () -> {
                 if (!hiddenSocialCapture || hiddenSocialCastStarted || isFinishing() || isDestroyed()) return;
