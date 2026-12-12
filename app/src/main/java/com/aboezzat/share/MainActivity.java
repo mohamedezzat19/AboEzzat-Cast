@@ -2130,7 +2130,7 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "الحد الأقصى للإرسال في المرة الواحدة 50 عنصرًا.", Toast.LENGTH_LONG).show();
             return;
         }
-        String phoneIp = getDeviceIpAddress();
+        String phoneIp = getDeviceIpAddress(targets.get(0));
         if (phoneIp == null || phoneIp.isEmpty() || "0.0.0.0".equals(phoneIp)) {
             Toast.makeText(this, "تعذر تحديد عنوان الهاتف على شبكة Wi-Fi.", Toast.LENGTH_LONG).show();
             return;
@@ -5294,15 +5294,67 @@ private void showManualIpDialog() {
         } catch (Exception ignored) {}
     }
 
-    private String getDeviceIpAddress() {
+    /**
+     * Select the phone IPv4 address on the same LAN as the Receiver.
+     * WifiManager connection info may describe the upstream Wi-Fi (or 0.0.0.0)
+     * when this phone is hosting the hotspot. VPN/proxy tunnel interfaces are excluded.
+     */
+    private String getDeviceIpAddress(String receiverAddress) {
         try {
-            WifiManager wm = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
-            if (wm != null) {
-                int ip = wm.getConnectionInfo().getIpAddress();
-                return Formatter.formatIpAddress(ip);
+            String normalized = receiverAddress == null ? "" : receiverAddress.trim();
+            if (normalized.isEmpty()) return "";
+            Uri receiverUri = Uri.parse(normalized.contains("://") ? normalized : "https://" + normalized);
+            String receiverHost = receiverUri.getHost();
+            if (receiverHost == null || receiverHost.isEmpty()) return "";
+            java.net.InetAddress receiver = java.net.InetAddress.getByName(receiverHost);
+            if (!(receiver instanceof java.net.Inet4Address)) return "";
+
+            java.util.Enumeration<java.net.NetworkInterface> interfaces =
+                    java.net.NetworkInterface.getNetworkInterfaces();
+            String bestAddress = "";
+            int bestPriority = Integer.MIN_VALUE;
+            while (interfaces != null && interfaces.hasMoreElements()) {
+                java.net.NetworkInterface network = interfaces.nextElement();
+                if (!network.isUp() || network.isLoopback()) continue;
+                String name = network.getName() == null ? "" :
+                        network.getName().toLowerCase(java.util.Locale.ROOT);
+                if (name.startsWith("tun") || name.startsWith("ppp")
+                        || name.startsWith("rmnet") || name.startsWith("ccmni")
+                        || name.startsWith("dummy") || name.equals("lo")
+                        || name.contains("ipsec")) continue;
+
+                for (java.net.InterfaceAddress item : network.getInterfaceAddresses()) {
+                    java.net.InetAddress local = item.getAddress();
+                    short prefix = item.getNetworkPrefixLength();
+                    if (!(local instanceof java.net.Inet4Address) || local.isAnyLocalAddress()
+                            || local.isLoopbackAddress() || local.isLinkLocalAddress()
+                            || prefix < 1 || prefix > 32) continue;
+                    byte[] localBytes = local.getAddress();
+                    byte[] targetBytes = receiver.getAddress();
+                    int fullBytes = prefix / 8;
+                    int remainingBits = prefix % 8;
+                    boolean sameSubnet = true;
+                    for (int i = 0; i < fullBytes; i++) {
+                        if (localBytes[i] != targetBytes[i]) { sameSubnet = false; break; }
+                    }
+                    if (sameSubnet && remainingBits > 0) {
+                        int mask = (0xFF << (8 - remainingBits)) & 0xFF;
+                        sameSubnet = (((localBytes[fullBytes] & 0xFF) & mask)
+                                == ((targetBytes[fullBytes] & 0xFF) & mask));
+                    }
+                    if (!sameSubnet) continue;
+                    int priority = (name.contains("wlan") || name.contains("wifi")
+                            || name.contains("ap")) ? 10 : 0;
+                    if (priority > bestPriority) {
+                        bestPriority = priority;
+                        bestAddress = local.getHostAddress();
+                    }
+                }
             }
-        } catch (Exception ignored) {}
-        return "";
+            return bestAddress;
+        } catch (Exception ignored) {
+            return "";
+        }
     }
 
     private String getLocalMediaRoutePath(Uri uri, String mime) {
@@ -5379,7 +5431,7 @@ private void showManualIpDialog() {
             Toast.makeText(this, "الحد الأقصى لإرسال مجموعة الصور مرة واحدة 50 صورة.", Toast.LENGTH_LONG).show();
             return;
         }
-        String phoneIp = getDeviceIpAddress();
+        String phoneIp = getDeviceIpAddress(targets.get(0));
         if (phoneIp == null || phoneIp.isEmpty() || "0.0.0.0".equals(phoneIp)) {
             Toast.makeText(this, "تعذر تحديد عنوان الهاتف على شبكة Wi-Fi.", Toast.LENGTH_LONG).show();
             return;
@@ -5437,7 +5489,7 @@ private void showManualIpDialog() {
             if (showToast) Toast.makeText(this, "مفيش أجهزة محددة ومربوطة بأمان للبث. راجع اختيار البث الجماعي.", Toast.LENGTH_LONG).show();
             return;
         }
-        String phoneIp = getDeviceIpAddress();
+        String phoneIp = getDeviceIpAddress(targets.get(0));
         if (phoneIp.isEmpty() || phoneIp.equals("0.0.0.0")) return;
         if (!CastKeepAliveService.isLocalServerReady()) {
             if (showToast) Toast.makeText(this, "خادم بث الملفات لم يصبح جاهزًا بعد؛ انتظر لحظة ثم أعد الإرسال.", Toast.LENGTH_LONG).show();
