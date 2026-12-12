@@ -334,15 +334,34 @@ public class ShareActivity extends Activity {
                 || host.equals("threads.com") || host.endsWith(".threads.com");
         boolean facebookHost = host.equals("facebook.com") || host.endsWith(".facebook.com")
                 || host.equals("fb.watch") || host.equals("m.facebook.com");
-        if (instagramHost || threadsHost || facebookHost) {
+        if (instagramHost || threadsHost) {
             if (targetTvIp.isEmpty()) {
                 Toast.makeText(this, "يرجى تعيين عنوان IP الشاشة أولاً", Toast.LENGTH_LONG).show();
                 finish();
                 return;
             }
-            // Social share capture remains hidden. Facebook CDN MP4s are inspected
-            // for real audio/video tracks before accepting them.
-            startPlatformSniffer(url, "threads", facebookHost ? 35000L : 25000L, false);
+            // Reuse BrowserActivity's established active-player, network, audio/video
+            // pairing and Receiver-cast engine. Only its browser UI is hidden.
+            Intent hiddenCapture = new Intent(this, BrowserActivity.class);
+            hiddenCapture.putExtra("url", url);
+            hiddenCapture.putExtra("hidden_social_capture", true);
+            try {
+                startActivity(hiddenCapture);
+                overridePendingTransition(0, 0);
+            } catch (Exception error) {
+                Toast.makeText(this, "تعذر تشغيل محرك الالتقاط المخفي", Toast.LENGTH_LONG).show();
+            }
+            finish();
+            return;
+        }
+        if (facebookHost) {
+            if (targetTvIp.isEmpty()) {
+                Toast.makeText(this, "يرجى تعيين عنوان IP الشاشة أولاً", Toast.LENGTH_LONG).show();
+                finish();
+                return;
+            }
+            // Keep Facebook's existing capture path unchanged.
+            startPlatformSniffer(url, "threads", 35000L, false);
             return;
         }
 
