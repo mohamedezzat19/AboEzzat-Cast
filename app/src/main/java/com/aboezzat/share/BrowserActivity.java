@@ -1435,11 +1435,23 @@ public class BrowserActivity extends Activity {
                 boolean tikTokLiveNetworkCapture = view == activeWebView
                         && isTikTokLivePage(requestPageUrl) && isGenericAutoSniffActive();
 
-                // Instagram and Threads use the same native request-level fallback as TikTok LIVE,
-                // but only after the dedicated page script has confirmed an actively playing video.
-                // This catches cross-origin CDN requests that Performance Resource Timing can miss.
+                // Instagram and Threads use a native request-level fallback because
+                // cross-origin CDN resources are not always exposed by Performance Timing.
+                // Threads can begin its CDN request before the JS playback bridge publishes
+                // the active key, so arm a page-scoped key only for a strong media request.
+                boolean threadsPlaybackCandidate = view == activeWebView
+                        && isThreadsPageUrl(requestPageUrl)
+                        && "GET".equalsIgnoreCase(request.getMethod())
+                        && isSocialPlaybackRequestCandidate(request, reqUrl);
+                if (threadsPlaybackCandidate && activePlaybackKey.isEmpty()) {
+                    synchronized (BrowserActivity.this) {
+                        if (activePlaybackKey.isEmpty()) {
+                            activePlaybackKey = "threads-network:" + requestPageUrl;
+                        }
+                    }
+                }
                 boolean socialPlaybackNetworkCapture = view == activeWebView && dedicatedSocialPage
-                        && !activePlaybackKey.isEmpty()
+                        && (!activePlaybackKey.isEmpty() || threadsPlaybackCandidate)
                         && "GET".equalsIgnoreCase(request.getMethod());
 
                 // TikTok VOD sometimes loads its signed MP4 CDN request from a player
@@ -2276,7 +2288,13 @@ public class BrowserActivity extends Activity {
                 } else {
                     boolean keepTikTokLiveCapture = isTikTokLivePage(activePageUrl)
                             && activePlaybackKey.startsWith("tiktok-live:");
-                    if (!keepTikTokLiveCapture && !key.equals(activePlaybackKey)) {
+                    // A Threads CDN request can arrive just before its JS playback
+                    // callback. Keep that request-scoped identity so the callback
+                    // does not erase the URL while its MIME verification is running.
+                    boolean keepThreadsNetworkCapture = isThreadsPageUrl(activePageUrl)
+                            && activePlaybackKey.startsWith("threads-network:");
+                    if (!keepTikTokLiveCapture && !keepThreadsNetworkCapture
+                            && !key.equals(activePlaybackKey)) {
                         activePlaybackKey = key;
                         clearCapturedMedia();
                     }
@@ -2439,8 +2457,11 @@ public class BrowserActivity extends Activity {
                 castToTv(bestVideo.url, bestAudio == null ? null : bestAudio.url,
                         bestVideo.requestHeaders, bestVideo.maxVideoHeight);
             };
-            // Wait for late DASH audio and MP4 track verification; every newly captured track resets this quiet window.
-            hiddenSocialHandler.postDelayed(hiddenSocialAutoCastRunnable, 5000L);
+            // Keep the audio-pairing window short: Instagram's verified rendition
+            // is usually available immediately; Threads gets a little extra time for DASH.
+            long quietWindowMs = isInstagramPageUrl(activePageUrl) ? 1800L
+                    : isThreadsPageUrl(activePageUrl) ? 2600L : 5000L;
+            hiddenSocialHandler.postDelayed(hiddenSocialAutoCastRunnable, quietWindowMs);
         });
     }
 
