@@ -61,6 +61,12 @@
             android:exported="false" />
 
         <activity
+            android:name=".FileShareHubActivity"
+            android:exported="false"
+            android:hardwareAccelerated="true"
+            android:screenOrientation="unspecified" />
+
+        <activity
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTop">
