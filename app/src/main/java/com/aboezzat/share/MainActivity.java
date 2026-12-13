@@ -243,7 +243,13 @@ public class MainActivity extends Activity {
             new Handler(Looper.getMainLooper()).post(() -> sendUrlToTvFromUi(urlToSend));
             getIntent().removeExtra("send_saved_url_to_tv");
         }
-        if (getIntent().getBooleanExtra("open_media_picker", false)) {
+        if (getIntent().getBooleanExtra("open_share_send", false)) {
+            getIntent().removeExtra("open_share_send");
+            new Handler(Looper.getMainLooper()).post(() -> showSavedReceiverDialog());
+        } else if (getIntent().getBooleanExtra("open_share_receive", false)) {
+            getIntent().removeExtra("open_share_receive");
+            new Handler(Looper.getMainLooper()).post(() -> showInternalShareInbox());
+        } else if (getIntent().getBooleanExtra("open_media_picker", false)) {
             new Handler(Looper.getMainLooper()).post(() -> openMediaPicker(false));
         } else if (getIntent().getBooleanExtra("open_library", false)) {
             new Handler(Looper.getMainLooper()).post(() -> showLibraryDialog());
