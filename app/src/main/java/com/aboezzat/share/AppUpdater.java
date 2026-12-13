@@ -262,9 +262,15 @@ public final class AppUpdater {
             }
             Uri uri = FileProvider.getUriForFile(activity,
                     activity.getPackageName() + ".fileprovider", apk);
-            Intent i = new Intent(Intent.ACTION_VIEW);
-            i.setDataAndType(uri, "application/vnd.android.package-archive");
-            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            Intent i = new Intent(Intent.ACTION_INSTALL_PACKAGE);
+            i.setData(uri);
+            i.setType("application/vnd.android.package-archive");
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            i.setClipData(android.content.ClipData.newUri(
+                    activity.getContentResolver(), apk.getName(), uri));
+            if (i.resolveActivity(activity.getPackageManager()) == null) {
+                throw new IllegalStateException("لا يوجد مثبت حزم متاح على الجهاز");
+            }
             activity.startActivity(i);
         } catch (Exception e) {
             android.util.Log.e("AboEzzatUpdater", "Could not launch Classic package installer", e);
