@@ -60,10 +60,11 @@ public final class FileShareHubActivity extends Activity {
 
     private void openMainAction(String action) {
         Intent intent = new Intent(this, MainActivity.class);
-        intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        // Bring the existing Cast screen forward without destroying this share hub.
+        // Back from the send/receive flow returns the user to the sharing section.
+        intent.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         intent.putExtra(action, true);
         startActivity(intent);
-        finish();
     }
 
     @Override public void onBackPressed() {
