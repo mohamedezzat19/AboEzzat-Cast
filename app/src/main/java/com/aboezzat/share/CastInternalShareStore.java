@@ -1,7 +1,6 @@
 package com.aboezzat.share;
 
 import android.content.Context;
-import org.json.JSONArray;
 import org.json.JSONObject;
 import java.io.File;
 import java.io.RandomAccessFile;
@@ -57,24 +56,28 @@ final class CastInternalShareStore {
                 byte[] bytes = new byte[(int)Math.min(meta.length(), 256 * 1024L)];
                 int n = in.read(bytes); if (n > 0) saved = new JSONObject(new String(bytes, 0, n, "UTF-8"));
             }
-            JSONArray received;
+            byte[] receivedBits;
             if (saved.length() > 0) {
                 if (!cleanName.equals(saved.optString("name")) || size != saved.optLong("size")
                         || total != saved.optInt("total") || !sha256.equalsIgnoreCase(saved.optString("sha256")))
                     throw new IOException("Transfer metadata changed");
-                received = saved.optJSONArray("received");
-                if (received == null || received.length() != total) throw new IOException("Invalid transfer state");
+                receivedBits = android.util.Base64.decode(saved.optString("receivedBits", ""),
+                        android.util.Base64.NO_WRAP);
+                if (receivedBits.length != (total + 7) / 8)
+                    throw new IOException("Invalid transfer state");
             } else {
-                received = new JSONArray();
-                for (int i = 0; i < total; i++) received.put(false);
+                receivedBits = new byte[(total + 7) / 8];
                 saved.put("name", cleanName).put("size", size).put("total", total)
-                        .put("sha256", sha256.toLowerCase(Locale.ROOT)).put("received", received);
+                        .put("sha256", sha256.toLowerCase(Locale.ROOT))
+                        .put("receivedBits", android.util.Base64.encodeToString(receivedBits, android.util.Base64.NO_WRAP));
                 saveMeta(meta, saved);
             }
             try (RandomAccessFile file = new RandomAccessFile(part, "rw")) {
                 file.seek((long)index * CHUNK_SIZE); file.write(data); file.getFD().sync();
             }
-            received.put(index, true); saved.put("received", received); saveMeta(meta, saved);
+            receivedBits[index / 8] = (byte)(receivedBits[index / 8] | (1 << (index % 8)));
+            saved.put("receivedBits", android.util.Base64.encodeToString(receivedBits, android.util.Base64.NO_WRAP));
+            saveMeta(meta, saved);
         }
     }
     static JSONObject finish(Context context, String id) throws Exception {
@@ -87,10 +90,12 @@ final class CastInternalShareStore {
                 byte[] bytes = new byte[(int)Math.min(meta.length(), 256 * 1024L)];
                 int n = in.read(bytes); saved = new JSONObject(new String(bytes, 0, n, "UTF-8"));
             }
-            JSONArray received = saved.optJSONArray("received"); int total = saved.getInt("total");
-            if (received == null || received.length() != total) throw new IOException("Missing transfer state");
-            for (int i = 0; i < total; i++) if (!received.optBoolean(i, false))
-                throw new IOException("Missing chunk " + i);
+            int total = saved.getInt("total");
+            byte[] receivedBits = android.util.Base64.decode(saved.optString("receivedBits", ""),
+                    android.util.Base64.NO_WRAP);
+            if (receivedBits.length != (total + 7) / 8) throw new IOException("Transfer state missing");
+            for (int i = 0; i < total; i++)
+                if ((receivedBits[i / 8] & (1 << (i % 8))) == 0) throw new IOException("Missing chunk " + i);
             long size = saved.getLong("size");
             if (part.length() != size) throw new IOException("File size mismatch");
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
