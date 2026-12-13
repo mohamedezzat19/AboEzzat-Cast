@@ -267,13 +267,15 @@ public final class AppUpdater {
             i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             i.setClipData(android.content.ClipData.newUri(
                     activity.getContentResolver(), apk.getName(), uri));
-            if (i.resolveActivity(activity.getPackageManager()) == null) {
-                throw new IllegalStateException("لا يوجد مثبت حزم متاح على الجهاز");
-            }
+            // Do not gate installer launch on resolveActivity(): package visibility
+            // restrictions can hide the system package installer from this query.
+            // Let Android resolve ACTION_INSTALL_PACKAGE directly.
             activity.startActivity(i);
         } catch (Exception e) {
             android.util.Log.e("AboEzzatUpdater", "Could not launch Classic package installer", e);
-            Toast.makeText(activity, "تعذر فتح مثبت التحديث.", Toast.LENGTH_LONG).show();
+            Toast.makeText(activity,
+                    "تعذر فتح مثبت التحديث: " + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()),
+                    Toast.LENGTH_LONG).show();
         }
     }
 }
