@@ -407,18 +407,18 @@ public class CastKeepAliveService extends Service {
     private Response handleIncomingShare(IHTTPSession session, String path) {
         if (session.getMethod() != Method.POST)
             return newFixedLengthResponse(Response.Status.METHOD_NOT_ALLOWED, "application/json",
-                    "{\\"ok\\":false,\\"error\\":\\"POST required\\"}");
+                    "{\"ok\":false,\"error\":\"POST required\"}");
         try {
             Map<String, String> files = new HashMap<>();
             session.parseBody(files);
             String rawBody = files.get("postData");
             if (rawBody == null || rawBody.length() == 0 || rawBody.length() > 60000)
                 return newFixedLengthResponse(Response.Status.BAD_REQUEST, "application/json",
-                        "{\\"ok\\":false,\\"error\\":\\"Invalid body\\"}");
+                        "{\"ok\":false,\"error\":\"Invalid body\"}");
             byte[] body = rawBody.getBytes(StandardCharsets.UTF_8);
             if (!verifyIncomingShareRequest(session, path, body))
                 return newFixedLengthResponse(Response.Status.FORBIDDEN, "application/json",
-                        "{\\"ok\\":false,\\"error\\":\\"Unauthorized\\"}");
+                        "{\"ok\":false,\"error\":\"Unauthorized\"}");
             org.json.JSONObject payload = new org.json.JSONObject(rawBody);
             if ("/share/chunk".equals(path)) {
                 byte[] chunk = android.util.Base64.decode(payload.getString("data"),
@@ -434,7 +434,7 @@ public class CastKeepAliveService extends Service {
         } catch (Exception error) {
             android.util.Log.w("AboEzzatCast", "Internal share receive failed", error);
             return newFixedLengthResponse(Response.Status.BAD_REQUEST, "application/json",
-                    "{\\"ok\\":false,\\"error\\":\\"Transfer rejected or incomplete\\"}");
+                    "{\"ok\":false,\"error\":\"Transfer rejected or incomplete\"}");
         }
     }
 
