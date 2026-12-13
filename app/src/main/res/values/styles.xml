@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="AppTheme" parent="Theme.AppCompat.Light.NoActionBar">
+        <item name="colorPrimary">#26D7E8</item>
+        <item name="colorPrimaryDark">#080F1D</item>
+        <item name="colorAccent">#26D7E8</item>
+        <item name="colorControlHighlight">#5526D7E8</item>
+    </style>
+
+    <!-- Consistent dark, rounded dialog surface for every app popup. -->
+    <style name="ModernDialogTheme" parent="@android:style/Theme.Material.Light.Dialog.Alert">
+        <item name="android:colorAccent">#26D7E8</item>
+        <item name="android:textColorPrimary">#F4F7FF</item>
+        <item name="android:textColorSecondary">#B8C6DF</item>
+        <item name="android:textColorAlertDialogListItem">#F4F7FF</item>
+        <item name="android:windowBackground">@drawable/bg_modern_dialog</item>
+        <item name="android:windowMinWidthMajor">88%</item>
+        <item name="android:windowMinWidthMinor">88%</item>
+    </style>
+
+    <!-- PopupMenu is hosted in a dark material overlay to match the dialogs. -->
+    <style name="ModernPopupTheme" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:colorAccent">#27B9F5</item>
+        <item name="android:textColorPrimary">#F4F7FF</item>
+        <item name="android:popupMenuStyle">@android:style/Widget.Material.PopupMenu</item>
+        <item name="android:popupBackground">@drawable/bg_modern_dialog</item>
+    </style>
+</resources>
