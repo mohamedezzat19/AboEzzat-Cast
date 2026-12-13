@@ -4085,6 +4085,16 @@ private void showManualIpDialog() {
         multiBg.setCornerRadius(14);
         multiBg.setStroke(1, 0xFFFFC857);
         multi.setBackground(multiBg);
+        TextView inbox = new TextView(this);
+        inbox.setText("استلام الملفات");
+        inbox.setTextColor(0xFFBBF7D0);
+        inbox.setGravity(Gravity.CENTER);
+        inbox.setPadding(12, 12, 12, 12);
+        GradientDrawable inboxBg = new GradientDrawable();
+        inboxBg.setColor(0xFF123B32);
+        inboxBg.setCornerRadius(14);
+        inboxBg.setStroke(1, 0xFF22C55E);
+        inbox.setBackground(inboxBg);
         TextView scan = new TextView(this);
         scan.setText("⌕  بحث");
         scan.setTextColor(0xFFBFDBFE);
@@ -4099,6 +4109,9 @@ private void showManualIpDialog() {
         addParams.setMargins(0, 0, dp(12), 0);
         footer.addView(add, addParams);
         footer.addView(multi, new LinearLayout.LayoutParams(-2, -2));
+        LinearLayout.LayoutParams inboxParams = new LinearLayout.LayoutParams(-2, -2);
+        inboxParams.setMargins(dp(8), 0, dp(8), 0);
+        footer.addView(inbox, inboxParams);
         footer.addView(scan, new LinearLayout.LayoutParams(-2, -2));
         root.addView(footer);
 
@@ -4109,6 +4122,10 @@ private void showManualIpDialog() {
         add.setOnClickListener(v -> {
             if (dialog.isShowing()) dialog.dismiss();
             showAddReceiverMethodDialog();
+        });
+        inbox.setOnClickListener(v -> {
+            if (dialog.isShowing()) dialog.dismiss();
+            showInternalShareInbox();
         });
         scan.setOnClickListener(v -> {
             if (dialog.isShowing()) dialog.dismiss();
@@ -4268,6 +4285,65 @@ private void showManualIpDialog() {
                 if (stagedFile != null && stagedFile.exists()) stagedFile.delete();
             }
         });
+    }
+
+    private void showInternalShareInbox() {
+        java.io.File directory = new java.io.File(getFilesDir(), "internal_share/incoming");
+        java.io.File[] received = directory.listFiles(file -> file.isFile()
+                && !file.getName().endsWith(".part") && !file.getName().endsWith(".json")
+                && !file.getName().endsWith(".tmp"));
+        if (received == null || received.length == 0) {
+            new AlertDialog.Builder(this, R.style.ModernDialogTheme).setTitle("المشاركة الداخلية")
+                    .setMessage("لا توجد ملفات مستلمة حتى الآن.")
+                    .setPositiveButton("حسنًا", null).show();
+            return;
+        }
+        java.util.Arrays.sort(received, (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
+        String[] labels = new String[received.length];
+        for (int i = 0; i < received.length; i++)
+            labels[i] = received[i].getName() + " • "
+                    + android.text.format.Formatter.formatFileSize(this, received[i].length());
+        new AlertDialog.Builder(this, R.style.ModernDialogTheme).setTitle("الملفات المستلمة")
+                .setItems(labels, (dialog, which) -> showInternalShareFileActions(received[which]))
+                .setNegativeButton("إغلاق", null).show();
+    }
+
+    private String internalShareMimeType(java.io.File file) {
+        String extension = android.webkit.MimeTypeMap.getFileExtensionFromUrl(file.getName());
+        String mime = extension == null ? null
+                : android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(
+                        extension.toLowerCase(java.util.Locale.ROOT));
+        return mime == null ? "application/octet-stream" : mime;
+    }
+
+    private void showInternalShareFileActions(java.io.File file) {
+        new AlertDialog.Builder(this, R.style.ModernDialogTheme).setTitle(file.getName())
+                .setItems(new String[]{"فتح الملف", "مشاركة / تصدير الملف", "حذف الملف"}, (dialog, which) -> {
+                    try {
+                        Uri uri = androidx.core.content.FileProvider.getUriForFile(this,
+                                getPackageName() + ".fileprovider", file);
+                        if (which == 0) {
+                            Intent open = new Intent(Intent.ACTION_VIEW);
+                            open.setDataAndType(uri, internalShareMimeType(file));
+                            open.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                            startActivity(Intent.createChooser(open, "فتح الملف"));
+                        } else if (which == 1) {
+                            Intent share = new Intent(Intent.ACTION_SEND);
+                            share.setType(internalShareMimeType(file));
+                            share.putExtra(Intent.EXTRA_STREAM, uri);
+                            share.setClipData(android.content.ClipData.newUri(getContentResolver(), file.getName(), uri));
+                            share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                            startActivity(Intent.createChooser(share, "تصدير الملف"));
+                        } else if (which == 2) {
+                            if (!file.delete()) throw new IOException("Could not delete received file");
+                            Toast.makeText(this, "تم حذف الملف.", Toast.LENGTH_SHORT).show();
+                            showInternalShareInbox();
+                        }
+                    } catch (Exception error) {
+                        Toast.makeText(this, "تعذر فتح أو مشاركة الملف: " + error.getMessage(),
+                                Toast.LENGTH_LONG).show();
+                    }
+                }).setNegativeButton("رجوع", (d, w) -> showInternalShareInbox()).show();
     }
 
     private Set<String> loadMultiReceiverTargets() {
