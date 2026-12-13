@@ -324,6 +324,9 @@ public class CastKeepAliveService extends Service {
     }
 
 
+    private class LocalMediaServer extends NanoHTTPD {
+        LocalMediaServer(int port) { super(port); }
+
     private String decryptPairedReceiverSecret(String encrypted) {
         if (encrypted == null || encrypted.isEmpty()) return "";
         try {
@@ -437,9 +440,6 @@ public class CastKeepAliveService extends Service {
                     "{\"ok\":false,\"error\":\"Transfer rejected or incomplete\"}");
         }
     }
-
-    private class LocalMediaServer extends NanoHTTPD {
-        LocalMediaServer(int port) { super(port); }
 
     /**
      * Observe the first read from each accepted TLS socket. In NanoHTTPD 2.3.1,
