@@ -27,7 +27,8 @@ public final class FileShareHubActivity extends Activity {
         webView = new WebView(this);
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
-        settings.setDomStorageEnabled(false);
+        settings.setDomStorageEnabled(true);
+        webView.setSaveEnabled(true);
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
@@ -43,13 +44,22 @@ public final class FileShareHubActivity extends Activity {
         FrameLayout.LayoutParams pp = new FrameLayout.LayoutParams(-2, -2, android.view.Gravity.CENTER);
         root.addView(progress, pp);
         setContentView(root);
-        webView.loadUrl("file:///android_asset/share_hub.html");
         webView.setWebViewClient(new WebViewClient() {
             @Override public void onPageFinished(WebView view, String url) {
                 progress.setVisibility(View.GONE);
             }
             @Override public boolean shouldOverrideUrlLoading(WebView view, String url) { return true; }
         });
+        if (state != null && webView.restoreState(state) != null) {
+            progress.setVisibility(View.GONE);
+        } else {
+            webView.loadUrl("file:///android_asset/share_hub.html");
+        }
+    }
+
+    @Override protected void onSaveInstanceState(Bundle outState) {
+        if (webView != null) webView.saveState(outState);
+        super.onSaveInstanceState(outState);
     }
 
     private final class ShareBridge {
