@@ -375,7 +375,7 @@ public class MainActivity extends Activity {
             media.setTextColor(0xFFFFD700);
             home.setTextColor(0xFFFFFFFF);
             library.setTextColor(0xFFFFFFFF);
-            openMediaPicker(false);
+            showInternalShareHub();
         });
 
         library.setOnClickListener(v -> {
@@ -399,6 +399,11 @@ public class MainActivity extends Activity {
         findViewById(R.id.menu_receiver).setOnClickListener(v -> {
             closeDrawer();
             scanForTvDevices();
+        });
+
+        findViewById(R.id.menu_file_sharing).setOnClickListener(v -> {
+            closeDrawer();
+            showInternalShareHub();
         });
 
         // 2. ملفات الهاتف
@@ -4285,6 +4290,45 @@ private void showManualIpDialog() {
                 if (stagedFile != null && stagedFile.exists()) stagedFile.delete();
             }
         });
+    }
+
+    private void showInternalShareHub() {
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(22, 14, 22, 8);
+        panel.setBackgroundColor(Color.rgb(15, 23, 42));
+        TextView intro = new TextView(this);
+        intro.setText("أرسل الملفات إلى Receiver أو استقبل الملفات الواردة من الأجهزة المرتبطة.");
+        intro.setTextColor(0xFFCBD5E1);
+        intro.setTextSize(14);
+        intro.setPadding(4, 4, 4, 16);
+        panel.addView(intro);
+        TextView send = new TextView(this);
+        send.setText("📤  إرسال الملفات\\nاختيار جهاز Receiver وإرسال الصور والفيديوهات والملفات");
+        TextView receive = new TextView(this);
+        receive.setText("📥  استقبال الملفات\\nعرض وفتح الملفات التي وصلت إلى Cast");
+        for (TextView item : new TextView[]{send, receive}) {
+            item.setTextColor(Color.WHITE);
+            item.setTextSize(17);
+            item.setGravity(Gravity.CENTER_VERTICAL | Gravity.RIGHT);
+            item.setPadding(18, 18, 18, 18);
+            item.setMinHeight(88);
+            GradientDrawable bg = new GradientDrawable();
+            bg.setColor(0xFF1E3552);
+            bg.setCornerRadius(22);
+            bg.setStroke(1, 0xFF42617F);
+            item.setBackground(bg);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.bottomMargin = 12;
+            panel.addView(item, lp);
+        }
+        AlertDialog dialog = new AlertDialog.Builder(this, R.style.ModernDialogTheme)
+                .setTitle("📂 مركز مشاركة الملفات").setView(panel)
+                .setNegativeButton("إغلاق", null).create();
+        send.setOnClickListener(v -> { dialog.dismiss(); showSavedReceiverDialog(); });
+        receive.setOnClickListener(v -> { dialog.dismiss(); showInternalShareInbox(); });
+        dialog.show();
     }
 
     private void showInternalShareInbox() {
