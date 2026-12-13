@@ -4201,8 +4201,18 @@ private void showManualIpDialog() {
         for (SavedReceiverDevice device : eligible) {
             try {
                 String endpoint = buildReceiverHttpsEndpoint(device.ip);
+                String host = Uri.parse(endpoint).getHost();
+                if (host == null) throw new IOException("Invalid receiver host");
+                // Use the same pinned TLS + HMAC-authenticated client as the
+                // Receiver status badge. The app-wide default client cannot trust
+                // Receiver's self-signed certificate, so it falsely hid live TVs.
+                OkHttpClient receiverClient = getPinnedReceiverClient(host).newBuilder()
+                        .connectTimeout(1800, java.util.concurrent.TimeUnit.MILLISECONDS)
+                        .readTimeout(2200, java.util.concurrent.TimeUnit.MILLISECONDS)
+                        .callTimeout(3000, java.util.concurrent.TimeUnit.MILLISECONDS)
+                        .build();
                 Request status = new Request.Builder().url(endpoint + "/?command=status").get().build();
-                client.newCall(status).enqueue(new Callback() {
+                receiverClient.newCall(status).enqueue(new Callback() {
                     @Override public void onFailure(Call call, IOException error) {
                         finishProbe();
                     }
