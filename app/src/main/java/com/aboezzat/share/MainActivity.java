@@ -87,6 +87,8 @@ public class MainActivity extends Activity {
     private static final int VOICE_SEARCH_REQUEST = 103;
     private static final int PICK_RECEIVER_QR_IMAGE_REQUEST = 104;
     private static final int PICK_NAMED_PLAYLIST_ITEMS_REQUEST = 105;
+    private static final int PICK_INTERNAL_SHARE_REQUEST = 106;
+    private String pendingInternalShareReceiver = "";
     private String activeNamedPlaylist = null;
     private static final ExecutorService PLAYLIST_PREVIEW_EXECUTOR = Executors.newFixedThreadPool(3);
 
@@ -3965,6 +3967,16 @@ private void showManualIpDialog() {
             editBg.setCornerRadius(12);
             editBg.setStroke(1, 0xFF3B82F6);
             edit.setBackground(editBg);
+            TextView shareFile = new TextView(this);
+            shareFile.setText("إرسال ملف");
+            shareFile.setTextColor(0xFFBBF7D0);
+            shareFile.setGravity(Gravity.CENTER);
+            shareFile.setPadding(14, 10, 14, 10);
+            GradientDrawable shareBg = new GradientDrawable();
+            shareBg.setColor(0xFF123B32);
+            shareBg.setCornerRadius(12);
+            shareBg.setStroke(1, 0xFF22C55E);
+            shareFile.setBackground(shareBg);
             TextView delete = new TextView(this);
             delete.setText("حذف");
             delete.setTextColor(0xFFFECACA);
@@ -3978,9 +3990,16 @@ private void showManualIpDialog() {
             LinearLayout.LayoutParams editParams = new LinearLayout.LayoutParams(-2, -2);
             editParams.setMargins(0, 0, dp(12), 0);
             actions.addView(edit, editParams);
+            LinearLayout.LayoutParams shareParams = new LinearLayout.LayoutParams(-2, -2);
+            shareParams.setMargins(0, 0, dp(10), 0);
+            actions.addView(shareFile, shareParams);
             actions.addView(delete);
             card.addView(actions);
             card.setOnClickListener(v -> selectSavedReceiver(device, dialogRef[0]));
+            shareFile.setOnClickListener(v -> {
+                if (dialogRef[0] != null && dialogRef[0].isShowing()) dialogRef[0].dismiss();
+                pickInternalShareFile(device.ip);
+            });
             edit.setOnClickListener(v -> {
                 if (dialogRef[0] != null && dialogRef[0].isShowing()) dialogRef[0].dismiss();
                 showEditReceiverDialog(device);
@@ -4092,6 +4111,154 @@ private void showManualIpDialog() {
         });
         dialog.show();
         dialog.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
+    }
+
+    private void pickInternalShareFile(String receiverAddress) {
+        if (!isReceiverSecurelyPaired(receiverAddress)) {
+            pendingPairingReceiverIp = receiverAddressKey(receiverAddress);
+            Toast.makeText(this, "اربط الريسيفر أولاً عن طريق QR، وبعد نجاح الربط أعد اختيار إرسال الملف.", Toast.LENGTH_LONG).show();
+            requestPairingForCurrentReceiver();
+            return;
+        }
+        pendingInternalShareReceiver = receiverAddress;
+        try {
+            Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            picker.addCategory(Intent.CATEGORY_OPENABLE);
+            picker.setType("*/*");
+            picker.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+            startActivityForResult(picker, PICK_INTERNAL_SHARE_REQUEST);
+        } catch (Exception error) {
+            pendingInternalShareReceiver = "";
+            Toast.makeText(this, "تعذر فتح اختيار الملفات.", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void uploadInternalShareFile(Uri uri) {
+        final String receiverAddress = pendingInternalShareReceiver;
+        pendingInternalShareReceiver = "";
+        if (receiverAddress == null || receiverAddress.trim().isEmpty() || uri == null) return;
+        AsyncTask.execute(() -> {
+            java.io.File stagedFile = null;
+            try {
+                String endpoint = buildReceiverHttpsEndpoint(receiverAddress);
+                String host = Uri.parse(endpoint).getHost();
+                if (host == null || !isReceiverSecurelyPaired(receiverAddress))
+                    throw new IOException("Receiver is not securely paired");
+
+                String fileName = "shared_file";
+                long fileSize = -1L;
+                android.database.Cursor cursor = null;
+                try {
+                    cursor = getContentResolver().query(uri,
+                            new String[]{android.provider.OpenableColumns.DISPLAY_NAME,
+                                    android.provider.OpenableColumns.SIZE}, null, null, null);
+                    if (cursor != null && cursor.moveToFirst()) {
+                        int nameCol = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME);
+                        int sizeCol = cursor.getColumnIndex(android.provider.OpenableColumns.SIZE);
+                        if (nameCol >= 0) fileName = cursor.getString(nameCol);
+                        if (sizeCol >= 0 && !cursor.isNull(sizeCol)) fileSize = cursor.getLong(sizeCol);
+                    }
+                } finally {
+                    if (cursor != null) cursor.close();
+                }
+                if (fileName == null || fileName.trim().isEmpty()) fileName = "shared_file";
+                fileName = fileName.replace("/", "_").replace("\\", "_").trim();
+
+                if (fileSize < 0L) {
+                    stagedFile = java.io.File.createTempFile("aboezzat-share-", ".tmp", getCacheDir());
+                    try (java.io.InputStream in = getContentResolver().openInputStream(uri);
+                         java.io.FileOutputStream out = new java.io.FileOutputStream(stagedFile)) {
+                        if (in == null) throw new IOException("Cannot read selected file");
+                        byte[] buffer = new byte[64 * 1024];
+                        int count;
+                        while ((count = in.read(buffer)) != -1) out.write(buffer, 0, count);
+                        out.getFD().sync();
+                    }
+                    fileSize = stagedFile.length();
+                }
+                if (fileSize < 1L || fileSize > 8L * 1024L * 1024L * 1024L)
+                    throw new IOException("File size is outside the supported limit");
+
+                java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
+                try (java.io.InputStream in = stagedFile != null
+                        ? new java.io.FileInputStream(stagedFile) : getContentResolver().openInputStream(uri)) {
+                    if (in == null) throw new IOException("Cannot open selected file");
+                    byte[] buffer = new byte[64 * 1024];
+                    int count;
+                    long counted = 0L;
+                    while ((count = in.read(buffer)) != -1) {
+                        digest.update(buffer, 0, count);
+                        counted += count;
+                    }
+                    if (counted != fileSize) throw new IOException("File changed while preparing transfer");
+                }
+                StringBuilder sha = new StringBuilder(64);
+                for (byte value : digest.digest()) sha.append(String.format(java.util.Locale.ROOT, "%02x", value & 255));
+
+                final int chunkSize = 48 * 1024;
+                int totalChunks = (int)((fileSize + chunkSize - 1L) / chunkSize);
+                String transferId = UUID.randomUUID().toString();
+                OkHttpClient transferClient = getPinnedReceiverClient(host).newBuilder()
+                        .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+                        .readTimeout(60, java.util.concurrent.TimeUnit.SECONDS)
+                        .writeTimeout(60, java.util.concurrent.TimeUnit.SECONDS)
+                        .callTimeout(90, java.util.concurrent.TimeUnit.SECONDS).build();
+                try (java.io.InputStream in = stagedFile != null
+                        ? new java.io.FileInputStream(stagedFile) : getContentResolver().openInputStream(uri)) {
+                    if (in == null) throw new IOException("Cannot reopen selected file");
+                    byte[] buffer = new byte[chunkSize];
+                    long sent = 0L;
+                    for (int index = 0; index < totalChunks; index++) {
+                        int wanted = (int)Math.min(chunkSize, fileSize - sent);
+                        int offset = 0;
+                        while (offset < wanted) {
+                            int count = in.read(buffer, offset, wanted - offset);
+                            if (count < 0) throw new IOException("Unexpected end of selected file");
+                            offset += count;
+                        }
+                        byte[] chunk = java.util.Arrays.copyOf(buffer, wanted);
+                        okhttp3.HttpUrl chunkUrl = okhttp3.HttpUrl.parse(endpoint + "/share/chunk")
+                                .newBuilder().addQueryParameter("transfer", transferId)
+                                .addQueryParameter("name", fileName)
+                                .addQueryParameter("index", String.valueOf(index))
+                                .addQueryParameter("total", String.valueOf(totalChunks))
+                                .addQueryParameter("size", String.valueOf(fileSize))
+                                .addQueryParameter("sha256", sha.toString()).build();
+                        okhttp3.RequestBody chunkBody = okhttp3.RequestBody.create(
+                                okhttp3.MediaType.parse("application/octet-stream"), chunk);
+                        Request chunkRequest = new Request.Builder().url(chunkUrl).post(chunkBody).build();
+                        try (Response response = transferClient.newCall(chunkRequest).execute()) {
+                            if (!response.isSuccessful())
+                                throw new IOException("Receiver rejected chunk " + index + ": HTTP " + response.code());
+                        }
+                        sent += wanted;
+                        final int percent = (int)(sent * 100L / fileSize);
+                        if (percent == 100 || index == 0 || index % 20 == 0) {
+                            runOnUiThread(() -> Toast.makeText(MainActivity.this,
+                                    "إرسال الملف إلى الريسيفر: " + percent + "%", Toast.LENGTH_SHORT).show());
+                        }
+                    }
+                }
+                okhttp3.HttpUrl finishUrl = okhttp3.HttpUrl.parse(endpoint + "/share/finish")
+                        .newBuilder().addQueryParameter("transfer", transferId).build();
+                Request finishRequest = new Request.Builder().url(finishUrl).post(
+                        okhttp3.RequestBody.create(null, new byte[0])).build();
+                try (Response response = transferClient.newCall(finishRequest).execute()) {
+                    String responseText = response.body() == null ? "" : response.body().string();
+                    if (!response.isSuccessful()) throw new IOException("Receiver could not finalize file: HTTP "
+                            + response.code() + " " + responseText);
+                }
+                runOnUiThread(() -> Toast.makeText(MainActivity.this,
+                        "تم إرسال الملف والتحقق من سلامته على الريسيفر.", Toast.LENGTH_LONG).show());
+            } catch (Exception error) {
+                Log.e("AboEzzatCast", "Internal file transfer failed", error);
+                String message = error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage();
+                runOnUiThread(() -> Toast.makeText(MainActivity.this,
+                        "فشل إرسال الملف: " + message, Toast.LENGTH_LONG).show());
+            } finally {
+                if (stagedFile != null && stagedFile.exists()) stagedFile.delete();
+            }
+        });
     }
 
     private Set<String> loadMultiReceiverTargets() {
@@ -5124,6 +5291,14 @@ private void showManualIpDialog() {
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode == PICK_INTERNAL_SHARE_REQUEST) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+                uploadInternalShareFile(data.getData());
+            } else {
+                pendingInternalShareReceiver = "";
+            }
+            return;
+        }
         if (requestCode == PICK_RECEIVER_QR_IMAGE_REQUEST) {
             if (resultCode == RESULT_OK && data != null && data.getData() != null) {
                 decodeReceiverQrFromGallery(data.getData());
