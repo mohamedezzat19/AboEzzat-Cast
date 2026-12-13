@@ -4334,7 +4334,7 @@ private void showManualIpDialog() {
     private void showInternalShareInbox() {
         java.io.File directory = new java.io.File(getFilesDir(), "internal_share/incoming");
         java.io.File[] received = directory.listFiles(file -> file.isFile()
-                && !file.getName().endsWith(".part") && !file.getName().endsWith(".json")
+                && !file.getName().endsWith(".part") && !file.getName().matches("(?i)[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89abAB][0-9a-f]{3}-[0-9a-f]{12}\\.json")
                 && !file.getName().endsWith(".tmp"));
         if (received == null || received.length == 0) {
             new AlertDialog.Builder(this, R.style.ModernDialogTheme).setTitle("المشاركة الداخلية")
