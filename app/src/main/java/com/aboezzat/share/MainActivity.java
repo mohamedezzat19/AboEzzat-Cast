@@ -3496,10 +3496,19 @@ private void showManualIpDialog() {
         try {
             OkHttpClient pinnedClient = createPinnedReceiverClient(pairedHost, fingerprint);
             String pairUrl = endpoint + "/pair";
+            org.json.JSONObject pairingPayload = new org.json.JSONObject()
+                    .put("code", code)
+                    .put("client_id", getOrCreateReceiverClientId());
+            try {
+                String castFingerprint = CastTlsIdentity.getCertificateFingerprint();
+                if (isValidReceiverFingerprint(castFingerprint))
+                    pairingPayload.put("cast_fingerprint", castFingerprint);
+            } catch (Exception fingerprintError) {
+                android.util.Log.w("AboEzzatCast", "Cast TLS fingerprint unavailable during pairing", fingerprintError);
+            }
             okhttp3.RequestBody pairingBody = okhttp3.RequestBody.create(
                     okhttp3.MediaType.parse("application/json; charset=utf-8"),
-                    new org.json.JSONObject().put("code", code)
-                            .put("client_id", getOrCreateReceiverClientId()).toString());
+                    pairingPayload.toString());
             Request request = new Request.Builder().url(pairUrl).post(pairingBody).build();
             Toast.makeText(this, "جارٍ التحقق والربط بالريسيفر…", Toast.LENGTH_SHORT).show();
             pinnedClient.newCall(request).enqueue(new Callback() {
