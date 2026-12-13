@@ -4345,7 +4345,7 @@ private void showManualIpDialog() {
         java.util.Arrays.sort(received, (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
         String[] labels = new String[received.length];
         for (int i = 0; i < received.length; i++)
-            labels[i] = received[i].getName() + " • "
+            labels[i] = (received[i].getName().contains("AboEzzat-Receiver-Diagnostics-") ? "📋 تقرير تشخيص Receiver: " + received[i].getName().substring(received[i].getName().indexOf("AboEzzat-Receiver-Diagnostics-")) : received[i].getName()) + " • "
                     + android.text.format.Formatter.formatFileSize(this, received[i].length());
         new AlertDialog.Builder(this, R.style.ModernDialogTheme).setTitle("الملفات المستلمة")
                 .setItems(labels, (dialog, which) -> showInternalShareFileActions(received[which]))
