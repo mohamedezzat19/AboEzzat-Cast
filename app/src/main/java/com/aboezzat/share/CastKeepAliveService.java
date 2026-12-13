@@ -426,13 +426,13 @@ public class CastKeepAliveService extends Service {
             if ("/share/chunk".equals(path)) {
                 byte[] chunk = android.util.Base64.decode(payload.getString("data"),
                         android.util.Base64.URL_SAFE | android.util.Base64.NO_WRAP | android.util.Base64.NO_PADDING);
-                CastInternalShareStore.acceptChunk(this, payload.getString("transfer"),
+                CastInternalShareStore.acceptChunk(CastKeepAliveService.this, payload.getString("transfer"),
                         payload.getString("name"), payload.getInt("index"), payload.getInt("total"),
                         payload.getLong("size"), payload.getString("sha256"), chunk);
                 return newFixedLengthResponse(Response.Status.OK, "application/json",
                         new org.json.JSONObject().put("ok", true).put("index", payload.getInt("index")).toString());
             }
-            org.json.JSONObject result = CastInternalShareStore.finish(this, payload.getString("transfer"));
+            org.json.JSONObject result = CastInternalShareStore.finish(CastKeepAliveService.this, payload.getString("transfer"));
             return newFixedLengthResponse(Response.Status.OK, "application/json", result.toString());
         } catch (Exception error) {
             android.util.Log.w("AboEzzatCast", "Internal share receive failed", error);
