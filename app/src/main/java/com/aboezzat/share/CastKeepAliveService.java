@@ -35,6 +35,17 @@ import java.net.InetSocketAddress;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.Locale;
+import java.util.Map;
+import java.util.HashMap;
+import java.util.Iterator;
+import java.nio.charset.StandardCharsets;
+import java.nio.ByteBuffer;
+import java.security.KeyStore;
+import javax.crypto.Cipher;
+import javax.crypto.Mac;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.GCMParameterSpec;
+import javax.crypto.spec.SecretKeySpec;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import javax.net.ssl.SSLSocket;
@@ -312,6 +323,121 @@ public class CastKeepAliveService extends Service {
         }
     }
 
+
+    private String decryptPairedReceiverSecret(String encrypted) {
+        if (encrypted == null || encrypted.isEmpty()) return "";
+        try {
+            byte[] packedBytes = android.util.Base64.decode(encrypted, android.util.Base64.NO_WRAP);
+            ByteBuffer packed = ByteBuffer.wrap(packedBytes);
+            int ivLength = packed.getInt();
+            if (ivLength < 12 || ivLength > 16 || packed.remaining() <= ivLength) return "";
+            byte[] iv = new byte[ivLength];
+            packed.get(iv);
+            byte[] ciphertext = new byte[packed.remaining()];
+            packed.get(ciphertext);
+            KeyStore store = KeyStore.getInstance("AndroidKeyStore");
+            store.load(null);
+            SecretKey key = ((KeyStore.SecretKeyEntry)store.getEntry(
+                    "AboEzzatCast.ReceiverAuthKey", null)).getSecretKey();
+            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(128, iv));
+            return new String(cipher.doFinal(ciphertext), StandardCharsets.UTF_8);
+        } catch (Exception error) {
+            android.util.Log.w("AboEzzatCast", "Could not decrypt paired Receiver key");
+            return "";
+        }
+    }
+
+    private boolean verifyIncomingShareRequest(IHTTPSession session, String path, byte[] body) {
+        try {
+            Map<String, String> headers = session.getHeaders();
+            String clientId = headers.get("x-aboezzat-client");
+            String expectedClientId = getSharedPreferences(PREFS_NAME,
+                    Context.MODE_PRIVATE | Context.MODE_MULTI_PROCESS).getString("receiver_client_id", "");
+            if (clientId == null || !clientId.equals(expectedClientId)
+                    || !clientId.matches("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}"))
+                return false;
+            String remoteIp = session.getRemoteIpAddress();
+            java.net.InetAddress remote = java.net.InetAddress.getByName(remoteIp);
+            if (!(remote instanceof java.net.Inet4Address) || !remote.isSiteLocalAddress()
+                    || remote.isLoopbackAddress() || remote.isLinkLocalAddress()
+                    || remote.isMulticastAddress()) return false;
+            SharedPreferences prefs = getSharedPreferences(PREFS_NAME,
+                    Context.MODE_PRIVATE | Context.MODE_MULTI_PROCESS);
+            String secret = decryptPairedReceiverSecret(prefs.getString("receiver_auth_secret_" + remoteIp, ""));
+            if (secret.length() < 40) return false;
+            String timestamp = headers.get("x-aboezzat-time");
+            String nonce = headers.get("x-aboezzat-nonce");
+            String supplied = headers.get("x-aboezzat-signature");
+            if (timestamp == null || nonce == null || supplied == null
+                    || nonce.length() < 16 || nonce.length() > 80 || supplied.length() > 128) return false;
+            long requestTime = Long.parseLong(timestamp);
+            long now = System.currentTimeMillis();
+            if (requestTime < now - 90000L || requestTime > now + 90000L) return false;
+            String bodyHash = android.util.Base64.encodeToString(
+                    java.security.MessageDigest.getInstance("SHA-256").digest(body),
+                    android.util.Base64.URL_SAFE | android.util.Base64.NO_WRAP | android.util.Base64.NO_PADDING);
+            String canonical = "POST\n" + path + "\n" + bodyHash + "\n" + timestamp
+                    + "\n" + nonce + "\n" + clientId;
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+            String expected = android.util.Base64.encodeToString(
+                    mac.doFinal(canonical.getBytes(StandardCharsets.UTF_8)),
+                    android.util.Base64.URL_SAFE | android.util.Base64.NO_WRAP | android.util.Base64.NO_PADDING);
+            if (!MessageDigest.isEqual(expected.getBytes(StandardCharsets.US_ASCII),
+                    supplied.getBytes(StandardCharsets.US_ASCII))) return false;
+
+            SharedPreferences replay = getSharedPreferences("AboEzzatCastShareReplay", MODE_PRIVATE);
+            org.json.JSONObject recent = new org.json.JSONObject(replay.getString("nonces", "{}"));
+            Iterator<String> keys = recent.keys();
+            while (keys.hasNext()) {
+                String key = keys.next();
+                long seen = recent.optLong(key, 0L);
+                if (seen <= 0L || now - seen > 120000L) keys.remove();
+            }
+            if (recent.has(nonce) || recent.length() >= 4096) return false;
+            recent.put(nonce, now);
+            return replay.edit().putString("nonces", recent.toString()).commit();
+        } catch (Exception error) {
+            android.util.Log.w("AboEzzatCast", "Rejected internal share authentication", error);
+            return false;
+        }
+    }
+
+    private Response handleIncomingShare(IHTTPSession session, String path) {
+        if (session.getMethod() != Method.POST)
+            return newFixedLengthResponse(Response.Status.METHOD_NOT_ALLOWED, "application/json",
+                    "{\\"ok\\":false,\\"error\\":\\"POST required\\"}");
+        try {
+            Map<String, String> files = new HashMap<>();
+            session.parseBody(files);
+            String rawBody = files.get("postData");
+            if (rawBody == null || rawBody.length() == 0 || rawBody.length() > 60000)
+                return newFixedLengthResponse(Response.Status.BAD_REQUEST, "application/json",
+                        "{\\"ok\\":false,\\"error\\":\\"Invalid body\\"}");
+            byte[] body = rawBody.getBytes(StandardCharsets.UTF_8);
+            if (!verifyIncomingShareRequest(session, path, body))
+                return newFixedLengthResponse(Response.Status.FORBIDDEN, "application/json",
+                        "{\\"ok\\":false,\\"error\\":\\"Unauthorized\\"}");
+            org.json.JSONObject payload = new org.json.JSONObject(rawBody);
+            if ("/share/chunk".equals(path)) {
+                byte[] chunk = android.util.Base64.decode(payload.getString("data"),
+                        android.util.Base64.URL_SAFE | android.util.Base64.NO_WRAP | android.util.Base64.NO_PADDING);
+                CastInternalShareStore.acceptChunk(this, payload.getString("transfer"),
+                        payload.getString("name"), payload.getInt("index"), payload.getInt("total"),
+                        payload.getLong("size"), payload.getString("sha256"), chunk);
+                return newFixedLengthResponse(Response.Status.OK, "application/json",
+                        new org.json.JSONObject().put("ok", true).put("index", payload.getInt("index")).toString());
+            }
+            org.json.JSONObject result = CastInternalShareStore.finish(this, payload.getString("transfer"));
+            return newFixedLengthResponse(Response.Status.OK, "application/json", result.toString());
+        } catch (Exception error) {
+            android.util.Log.w("AboEzzatCast", "Internal share receive failed", error);
+            return newFixedLengthResponse(Response.Status.BAD_REQUEST, "application/json",
+                    "{\\"ok\\":false,\\"error\\":\\"Transfer rejected or incomplete\\"}");
+        }
+    }
+
     private class LocalMediaServer extends NanoHTTPD {
         LocalMediaServer(int port) { super(port); }
 
@@ -402,6 +528,9 @@ public class CastKeepAliveService extends Service {
 
         @Override public Response serve(IHTTPSession session) {
             String requestPath = session.getUri();
+            if ("/share/chunk".equals(requestPath) || "/share/finish".equals(requestPath)) {
+                return handleIncomingShare(session, requestPath);
+            }
             if (requestPath == null || !requestPath.toLowerCase(Locale.ROOT)
                     .matches("/media\\.(jpg|mp4|m4v|mkv|webm|mov|avi|flv|mpg|mpeg|3gp|ogv|wmv|vob|ts|m2ts|mp3|m4a|aac|ogg|oga|opus|wav|flac|mid|midi)")) {
                 return newFixedLengthResponse(Response.Status.NOT_FOUND, "text/plain", "Not found");
