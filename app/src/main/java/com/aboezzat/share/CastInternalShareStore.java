@@ -41,7 +41,7 @@ final class CastInternalShareStore {
     }
     static void acceptChunk(Context context, String id, String name, int index, int total,
                             long size, String sha256, byte[] data) throws Exception {
-        if (!validId(id) || index < 0 || total < 1 || total > 260000 || index >= total
+        if (!validId(id) || index < 0 || total < 1 || total > 270000 || index >= total
                 || size < 1 || size > MAX_FILE_SIZE || sha256 == null
                 || !sha256.matches("[0-9a-fA-F]{64}") || data == null || data.length < 1
                 || data.length > CHUNK_SIZE || total != (int)((size + CHUNK_SIZE - 1L) / CHUNK_SIZE)
