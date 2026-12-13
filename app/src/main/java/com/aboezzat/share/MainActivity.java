@@ -89,6 +89,7 @@ public class MainActivity extends Activity {
     private static final int PICK_NAMED_PLAYLIST_ITEMS_REQUEST = 105;
     private static final int PICK_INTERNAL_SHARE_REQUEST = 106;
     private String pendingInternalShareReceiver = "";
+    private boolean selectShareTargetAfterPicker = false;
     private String activeNamedPlaylist = null;
     private static final ExecutorService PLAYLIST_PREVIEW_EXECUTOR = Executors.newFixedThreadPool(3);
 
@@ -245,7 +246,7 @@ public class MainActivity extends Activity {
         }
         if (getIntent().getBooleanExtra("open_share_send", false)) {
             getIntent().removeExtra("open_share_send");
-            new Handler(Looper.getMainLooper()).post(() -> showSavedReceiverDialog());
+            new Handler(Looper.getMainLooper()).post(() -> openShareFilePickerFirst());
         } else if (getIntent().getBooleanExtra("open_share_receive", false)) {
             getIntent().removeExtra("open_share_receive");
             new Handler(Looper.getMainLooper()).post(() -> showInternalShareInbox());
@@ -4150,6 +4151,107 @@ private void showManualIpDialog() {
         dialog.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
     }
 
+    private void openShareFilePickerFirst() {
+        selectShareTargetAfterPicker = true;
+        pendingInternalShareReceiver = "";
+        try {
+            Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            picker.addCategory(Intent.CATEGORY_OPENABLE);
+            picker.setType("*/*");
+            picker.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+            startActivityForResult(picker, PICK_INTERNAL_SHARE_REQUEST);
+        } catch (Exception error) {
+            selectShareTargetAfterPicker = false;
+            Toast.makeText(this, "تعذر فتح اختيار الملفات.", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void showConnectedReceiversForShare(Uri selectedFile) {
+        if (selectedFile == null) return;
+        List<SavedReceiverDevice> candidates = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        String active = prefs.getString("tv_ip", "").trim();
+        if (!active.isEmpty()) {
+            try {
+                String normalized = normalizeReceiverAddress(active);
+                candidates.add(new SavedReceiverDevice("الشاشة النشطة", normalized));
+                seen.add(receiverAddressKey(normalized));
+            } catch (Exception ignored) { }
+        }
+        for (SavedReceiverDevice device : loadSavedReceiverDevices()) {
+            String key = receiverAddressKey(device.ip);
+            if (!key.isEmpty() && seen.add(key)) candidates.add(device);
+        }
+        List<SavedReceiverDevice> eligible = new ArrayList<>();
+        for (SavedReceiverDevice device : candidates) {
+            if (isReceiverSecurelyPaired(device.ip)) eligible.add(device);
+        }
+        if (eligible.isEmpty()) {
+            new AlertDialog.Builder(this, R.style.ModernDialogTheme)
+                    .setTitle("إرسال الملف")
+                    .setMessage("لا توجد أجهزة Receiver مرتبطة بأمان. اربط الشاشة أولاً عن طريق QR ثم أعد المحاولة.")
+                    .setPositiveButton("حسنًا", null).show();
+            return;
+        }
+        java.util.concurrent.CopyOnWriteArrayList<SavedReceiverDevice> connected =
+                new java.util.concurrent.CopyOnWriteArrayList<>();
+        java.util.concurrent.atomic.AtomicInteger remaining =
+                new java.util.concurrent.atomic.AtomicInteger(eligible.size());
+        for (SavedReceiverDevice device : eligible) {
+            try {
+                String endpoint = buildReceiverHttpsEndpoint(device.ip);
+                Request status = new Request.Builder().url(endpoint + "/?command=status").get().build();
+                client.newCall(status).enqueue(new Callback() {
+                    @Override public void onFailure(Call call, IOException error) {
+                        finishProbe();
+                    }
+                    @Override public void onResponse(Call call, Response response) {
+                        try {
+                            if (response.isSuccessful()) connected.add(device);
+                        } finally {
+                            response.close();
+                            finishProbe();
+                        }
+                    }
+                    private void finishProbe() {
+                        if (remaining.decrementAndGet() == 0) {
+                            runOnUiThread(() -> showConnectedShareTargets(selectedFile, connected));
+                        }
+                    }
+                });
+            } catch (Exception ignored) {
+                if (remaining.decrementAndGet() == 0) {
+                    runOnUiThread(() -> showConnectedShareTargets(selectedFile, connected));
+                }
+            }
+        }
+    }
+
+    private void showConnectedShareTargets(Uri selectedFile, List<SavedReceiverDevice> connected) {
+        if (isFinishing() || isDestroyed()) return;
+        if (connected == null || connected.isEmpty()) {
+            new AlertDialog.Builder(this, R.style.ModernDialogTheme)
+                    .setTitle("لا توجد شاشات متصلة")
+                    .setMessage("لم نعثر على Receiver متصل الآن. تأكد أن الشاشة على نفس الشبكة وأن تطبيق Receiver مفتوح.")
+                    .setPositiveButton("إعادة الفحص", (d, w) -> showConnectedReceiversForShare(selectedFile))
+                    .setNegativeButton("إغلاق", null).show();
+            return;
+        }
+        String[] labels = new String[connected.size()];
+        for (int i = 0; i < connected.size(); i++) {
+            SavedReceiverDevice device = connected.get(i);
+            labels[i] = device.name + "  •  " + device.ip + "  •  متصل الآن";
+        }
+        new AlertDialog.Builder(this, R.style.ModernDialogTheme)
+                .setTitle("اختيار جهاز Receiver متصل")
+                .setItems(labels, (dialog, which) -> {
+                    pendingInternalShareReceiver = connected.get(which).ip;
+                    uploadInternalShareFile(selectedFile);
+                })
+                .setNegativeButton("إلغاء", null).show();
+    }
+
     private void pickInternalShareFile(String receiverAddress) {
         if (!isReceiverSecurelyPaired(receiverAddress)) {
             pendingPairingReceiverIp = receiverAddressKey(receiverAddress);
@@ -4621,7 +4723,7 @@ private void showManualIpDialog() {
 
         if (intent != null && intent.getBooleanExtra("open_share_send", false)) {
             intent.removeExtra("open_share_send");
-            new Handler(Looper.getMainLooper()).post(() -> showSavedReceiverDialog());
+            new Handler(Looper.getMainLooper()).post(() -> openShareFilePickerFirst());
         } else if (intent != null && intent.getBooleanExtra("open_share_receive", false)) {
             intent.removeExtra("open_share_receive");
             new Handler(Looper.getMainLooper()).post(() -> showInternalShareInbox());
@@ -5400,8 +5502,19 @@ private void showManualIpDialog() {
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         if (requestCode == PICK_INTERNAL_SHARE_REQUEST) {
             if (resultCode == RESULT_OK && data != null && data.getData() != null) {
-                uploadInternalShareFile(data.getData());
+                Uri selectedFile = data.getData();
+                try {
+                    getContentResolver().takePersistableUriPermission(selectedFile,
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                } catch (Exception ignored) { }
+                if (selectShareTargetAfterPicker) {
+                    selectShareTargetAfterPicker = false;
+                    showConnectedReceiversForShare(selectedFile);
+                } else {
+                    uploadInternalShareFile(selectedFile);
+                }
             } else {
+                selectShareTargetAfterPicker = false;
                 pendingInternalShareReceiver = "";
             }
             return;
