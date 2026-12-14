@@ -4105,16 +4105,20 @@ public class BrowserActivity extends Activity {
         }
 
         if (audioOnly) {
+            WebView current = getCurrentWebView();
+            String referer = current == null || current.getUrl() == null ? "" : current.getUrl();
             if (selectedAudio == null && audioTrackCount == 1) selectedAudio = onlyAudioTrack;
             if (selectedAudio != null) {
-                downloadMedia(selectedAudio.url, true, "audio/mp4");
+                BrowserFileDownloader.startMp3(this, selectedAudio.url, referer, selectedAudio.title);
                 return;
             }
-            if (bestVideo != null && bestVideo.pairedAudioUrl != null) {
-                downloadMedia(bestVideo.pairedAudioUrl, true, "audio/mp4");
+            if (bestVideo != null) {
+                // A muxed progressive source already contains audio; FFmpeg extracts it.
+                String source = bestVideo.pairedAudioUrl != null ? bestVideo.pairedAudioUrl : bestVideo.url;
+                BrowserFileDownloader.startMp3(this, source, referer, bestVideo.title);
                 return;
             }
-            Toast.makeText(this, "لا يوجد مسار صوت منفصل محدد", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "حدد مسار فيديو أو صوت لاستخراج MP3 منه", Toast.LENGTH_LONG).show();
             return;
         }
 
@@ -4189,8 +4193,10 @@ public class BrowserActivity extends Activity {
                             Toast.makeText(this, "العنصر المحدد ليس مسار فيديو", Toast.LENGTH_LONG).show();
                         }
                     } else if (which == 3) {
+                        WebView current = getCurrentWebView();
+                        String referer = current == null || current.getUrl() == null ? "" : current.getUrl();
                         if (isCapturedAudioTrack(media)) {
-                            downloadMedia(media.url, true, "audio/mp4");
+                            BrowserFileDownloader.startMp3(this, media.url, referer, media.title);
                         } else {
                             downloadSelectedMedia(true);
                         }
