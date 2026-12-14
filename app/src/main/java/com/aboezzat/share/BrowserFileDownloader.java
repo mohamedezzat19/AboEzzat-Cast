@@ -34,6 +34,9 @@ import okhttp3.Request;
 import okhttp3.Response;
 import okhttp3.ResponseBody;
 
+import com.arthenica.ffmpegkit.FFmpegKit;
+import com.arthenica.ffmpegkit.ReturnCode;
+
 final class BrowserFileDownloader {
     private static final String PREFS = "AboEzzatSharePrefs";
     private static final String KEY = "in_app_download_items";
@@ -367,77 +370,32 @@ final class BrowserFileDownloader {
     }
 
     private static void muxTracks(File videoFile, File audioFile, File outputFile) throws Exception {
-        MediaExtractor videoExtractor = new MediaExtractor();
-        MediaExtractor audioExtractor = new MediaExtractor();
-        MediaMuxer muxer = null;
-        boolean muxerStarted = false;
-        try {
-            videoExtractor.setDataSource(videoFile.getAbsolutePath());
-            audioExtractor.setDataSource(audioFile.getAbsolutePath());
-            int videoIndex = findTrack(videoExtractor, "video/");
-            int audioIndex = findTrack(audioExtractor, "audio/");
-            if (videoIndex < 0) throw new java.io.IOException("الرابط المحدد لا يحتوي على مسار فيديو صالح");
-            if (audioIndex < 0) throw new java.io.IOException("الرابط المحدد لا يحتوي على مسار صوت صالح");
+        // First try a fast, lossless remux. If the source codecs cannot be
+        // written to MP4, retry with broadly compatible H.264/AAC encoding.
+        String inputs = "-i " + ffmpegQuote(videoFile.getAbsolutePath())
+                + " -i " + ffmpegQuote(audioFile.getAbsolutePath());
+        String copy = "-y " + inputs
+                + " -map 0:v:0 -map 1:a:0 -c copy -shortest -movflags +faststart "
+                + ffmpegQuote(outputFile.getAbsolutePath());
+        com.arthenica.ffmpegkit.FFmpegSession session = FFmpegKit.execute(copy);
+        if (ReturnCode.isSuccess(session.getReturnCode()) && outputFile.isFile() && outputFile.length() > 0) return;
 
-            videoExtractor.selectTrack(videoIndex);
-            audioExtractor.selectTrack(audioIndex);
-            MediaFormat videoFormat = videoExtractor.getTrackFormat(videoIndex);
-            MediaFormat audioFormat = audioExtractor.getTrackFormat(audioIndex);
-            muxer = new MediaMuxer(outputFile.getAbsolutePath(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
-            int videoOut = muxer.addTrack(videoFormat);
-            int audioOut = muxer.addTrack(audioFormat);
-            if (videoFormat.containsKey(MediaFormat.KEY_ROTATION)) {
-                try { muxer.setOrientationHint(videoFormat.getInteger(MediaFormat.KEY_ROTATION)); } catch (Exception ignored) {}
-            }
-            muxer.start();
-            muxerStarted = true;
-
-            int videoCapacity = sampleCapacity(videoFormat);
-            int audioCapacity = sampleCapacity(audioFormat);
-            ByteBuffer videoBuffer = ByteBuffer.allocateDirect(videoCapacity);
-            ByteBuffer audioBuffer = ByteBuffer.allocateDirect(audioCapacity);
-            MediaCodec.BufferInfo videoInfo = new MediaCodec.BufferInfo();
-            MediaCodec.BufferInfo audioInfo = new MediaCodec.BufferInfo();
-            long videoTime = videoExtractor.getSampleTime();
-            long audioTime = audioExtractor.getSampleTime();
-            while (videoTime >= 0 || audioTime >= 0) {
-                if (audioTime < 0 || (videoTime >= 0 && videoTime <= audioTime)) {
-                    videoBuffer.clear();
-                    int size = videoExtractor.readSampleData(videoBuffer, 0);
-                    if (size < 0) {
-                        videoTime = -1L;
-                        continue;
-                    }
-                    videoInfo.set(0, size, Math.max(0L, videoTime), videoExtractor.getSampleFlags());
-                    muxer.writeSampleData(videoOut, videoBuffer, videoInfo);
-                    videoExtractor.advance();
-                    videoTime = videoExtractor.getSampleTime();
-                } else {
-                    audioBuffer.clear();
-                    int size = audioExtractor.readSampleData(audioBuffer, 0);
-                    if (size < 0) {
-                        audioTime = -1L;
-                        continue;
-                    }
-                    audioInfo.set(0, size, Math.max(0L, audioTime), audioExtractor.getSampleFlags());
-                    muxer.writeSampleData(audioOut, audioBuffer, audioInfo);
-                    audioExtractor.advance();
-                    audioTime = audioExtractor.getSampleTime();
-                }
-            }
-            muxer.stop();
-            muxerStarted = false;
-            if (outputFile.length() <= 0) throw new java.io.IOException("فشل إنشاء ملف MP4 من المسارين");
-        } finally {
-            if (muxer != null) {
-                if (muxerStarted) {
-                    try { muxer.stop(); } catch (Exception ignored) {}
-                }
-                try { muxer.release(); } catch (Exception ignored) {}
-            }
-            try { videoExtractor.release(); } catch (Exception ignored) {}
-            try { audioExtractor.release(); } catch (Exception ignored) {}
+        outputFile.delete();
+        String transcode = "-y " + inputs
+                + " -map 0:v:0 -map 1:a:0 -c:v libx264 -preset veryfast -crf 23"
+                + " -c:a aac -b:a 192k -shortest -movflags +faststart "
+                + ffmpegQuote(outputFile.getAbsolutePath());
+        session = FFmpegKit.execute(transcode);
+        if (!ReturnCode.isSuccess(session.getReturnCode()) || !outputFile.isFile() || outputFile.length() <= 0) {
+            String details = session.getFailStackTrace();
+            throw new java.io.IOException("فشل دمج/تحويل مساري الفيديو والصوت: "
+                    + (details == null || details.trim().isEmpty()
+                    ? String.valueOf(session.getReturnCode()) : details));
         }
+    }
+
+    private static String ffmpegQuote(String value) {
+        return "'" + value.replace("'", "'\\''") + "'";
     }
 
     private static int findTrack(MediaExtractor extractor, String prefix) {
