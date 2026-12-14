@@ -192,6 +192,87 @@ final class BrowserFileDownloader {
     }
 
 
+    /** Extracts audio from either a muxed video file or a standalone audio rendition and saves MP3. */
+    static void startMp3(Activity activity, String sourceUrl, String referer, String title) {
+        if (activity == null || !isHttpUrl(sourceUrl)) {
+            if (activity != null) Toast.makeText(activity, "رابط مصدر الصوت غير صالح", Toast.LENGTH_LONG).show();
+            return;
+        }
+        final String source = sourceUrl.trim();
+        if (isAdaptiveOrLive(source)) {
+            Toast.makeText(activity, "مصدر البث المتكيف يحتاج معالجة المقاطع أولاً", Toast.LENGTH_LONG).show();
+            return;
+        }
+        final Context app = activity.getApplicationContext();
+        final long id = System.currentTimeMillis();
+        final String safeTitle = title == null || title.trim().isEmpty() ? "صوت" : title.trim();
+        final String fileName = safeFileBase(safeTitle) + "_" + id + ".mp3";
+        JSONObject record = new JSONObject();
+        try {
+            record.put("id", id); record.put("title", safeTitle); record.put("file", fileName);
+            record.put("type", "audio"); record.put("mime", "audio/mpeg");
+            record.put("url", source); record.put("status", "downloading");
+            record.put("bytes", 0L); record.put("total", -1L); record.put("progress", -1);
+            record.put("created", System.currentTimeMillis()); record.put("operation", "mp3");
+            saveItem(activity, record);
+        } catch (Exception ignored) {}
+        Toast.makeText(activity, "بدأ استخراج الصوت وتحويله إلى MP3", Toast.LENGTH_SHORT).show();
+        final String pageReferer = referer == null ? "" : referer;
+        final String userAgent = WebSettings.getDefaultUserAgent(activity);
+        AsyncTask.execute(() -> {
+            File input = null, output = null;
+            Uri destination = null;
+            boolean published = false;
+            try {
+                File work = new File(app.getCacheDir(), "media_downloads");
+                if (!work.exists() && !work.mkdirs()) throw new java.io.IOException("تعذر إنشاء مجلد العمل");
+                input = File.createTempFile("mp3_source_", ".media", work);
+                output = File.createTempFile("mp3_output_", ".mp3", work);
+                long bytes = downloadToTemp(source, input, pageReferer, userAgent, app, id, 0L, "تنزيل مصدر الصوت");
+                updateProgressStage(app, id, bytes, "تحويل الصوت إلى MP3");
+                String command = "-y -i " + ffmpegQuote(input.getAbsolutePath())
+                        + " -map 0:a:0 -vn -c:a libmp3lame -q:a 2 "
+                        + ffmpegQuote(output.getAbsolutePath());
+                com.arthenica.ffmpegkit.FFmpegSession session = FFmpegKit.execute(command);
+                if (!ReturnCode.isSuccess(session.getReturnCode()) || !output.isFile() || output.length() <= 0) {
+                    String details = session.getFailStackTrace();
+                    throw new java.io.IOException("تعذر استخراج المسار الصوتي: "
+                            + (details == null || details.trim().isEmpty()
+                            ? String.valueOf(session.getReturnCode()) : details));
+                }
+                long outputBytes = output.length();
+                destination = createDestination(app, fileName, "audio/mpeg");
+                if (destination == null) throw new java.io.IOException("تعذر إنشاء ملف MP3 في التنزيلات");
+                try (InputStream in = new FileInputStream(output); OutputStream out = openDestination(app, destination)) {
+                    if (out == null) throw new java.io.IOException("تعذر فتح ملف MP3 النهائي");
+                    byte[] buffer = new byte[64 * 1024]; int count;
+                    while ((count = in.read(buffer)) != -1) out.write(buffer, 0, count);
+                    out.flush();
+                }
+                if (Build.VERSION.SDK_INT >= 29) {
+                    ContentValues ready = new ContentValues();
+                    ready.put(MediaStore.MediaColumns.IS_PENDING, 0);
+                    app.getContentResolver().update(destination, ready, null, null);
+                }
+                published = true;
+                updateComplete(app, id, destination, outputBytes);
+                activity.runOnUiThread(() -> Toast.makeText(activity,
+                        "اكتمل استخراج الصوت وحفظ MP3 ✓ (" + formatBytes(outputBytes) + ")",
+                        Toast.LENGTH_LONG).show());
+            } catch (Exception error) {
+                if (destination != null && !published) {
+                    try { app.getContentResolver().delete(destination, null, null); } catch (Exception ignored) {}
+                }
+                String message = error.getMessage() == null ? "فشل تحويل الصوت إلى MP3" : error.getMessage();
+                updateFailed(app, id, message);
+                activity.runOnUiThread(() -> Toast.makeText(activity, "تعذر إنشاء MP3: " + message, Toast.LENGTH_LONG).show());
+            } finally {
+                if (input != null) input.delete();
+                if (output != null) output.delete();
+            }
+        });
+    }
+
     /**
      * Downloads the selected video and separate audio rendition, then muxes them
      * into one MP4 without re-encoding. Unsupported codecs/containers fail clearly.
