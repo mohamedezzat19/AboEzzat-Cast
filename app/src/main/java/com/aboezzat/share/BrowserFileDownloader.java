@@ -199,10 +199,9 @@ final class BrowserFileDownloader {
             return;
         }
         final String source = sourceUrl.trim();
-        if (isAdaptiveOrLive(source)) {
-            Toast.makeText(activity, "مصدر البث المتكيف يحتاج معالجة المقاطع أولاً", Toast.LENGTH_LONG).show();
-            return;
-        }
+        // Adaptive HLS/DASH sources must be read by FFmpeg itself; downloading
+        // the playlist as a regular file would only save a tiny manifest.
+        final boolean adaptiveSource = isAdaptiveOrLive(source);
         final Context app = activity.getApplicationContext();
         final long id = System.currentTimeMillis();
         final String safeTitle = title == null || title.trim().isEmpty() ? "صوت" : title.trim();
@@ -228,9 +227,24 @@ final class BrowserFileDownloader {
                 if (!work.exists() && !work.mkdirs()) throw new java.io.IOException("تعذر إنشاء مجلد العمل");
                 input = File.createTempFile("mp3_source_", ".media", work);
                 output = File.createTempFile("mp3_output_", ".mp3", work);
-                long bytes = downloadToTemp(source, input, pageReferer, userAgent, app, id, 0L, "تنزيل مصدر الصوت");
+                long bytes = 0L;
+                String inputArgument;
+                String inputHeaders = "";
+                if (adaptiveSource) {
+                    updateProgressStage(app, id, 0L, "قراءة بث HLS/DASH واستخراج الصوت");
+                    String cookie = CookieManager.getInstance().getCookie(source);
+                    StringBuilder headers = new StringBuilder();
+                    if (isHttpUrl(pageReferer)) headers.append("Referer: ").append(pageReferer).append("\\r\\n");
+                    if (cookie != null && !cookie.isEmpty()) headers.append("Cookie: ").append(cookie).append("\\r\\n");
+                    if (headers.length() > 0) inputHeaders = " -headers " + ffmpegQuote(headers.toString());
+                    inputArgument = ffmpegQuote(source);
+                } else {
+                    bytes = downloadToTemp(source, input, pageReferer, userAgent, app, id, 0L, "تنزيل مصدر الصوت");
+                    inputArgument = ffmpegQuote(input.getAbsolutePath());
+                }
                 updateProgressStage(app, id, bytes, "تحويل الصوت إلى MP3");
-                String command = "-y -i " + ffmpegQuote(input.getAbsolutePath())
+                String command = "-y -user_agent " + ffmpegQuote(userAgent) + inputHeaders
+                        + " -i " + inputArgument
                         + " -map 0:a:0 -vn -c:a libmp3lame -q:a 2 "
                         + ffmpegQuote(output.getAbsolutePath());
                 com.arthenica.ffmpegkit.FFmpegSession session = FFmpegKit.execute(command);
