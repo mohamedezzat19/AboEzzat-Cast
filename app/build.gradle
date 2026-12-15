@@ -16,8 +16,8 @@ android {
         targetSdk 34
         versionCode ciVersionCode
         versionName ciVersionName
-        // Size-test: ship only the ARM64 native FFmpeg payload.
-        ndk { abiFilters 'arm64-v8a' }
+        // Keep both modern 64-bit and legacy 32-bit ARM Android devices supported.
+        ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' }
     }
 
     signingConfigs {
