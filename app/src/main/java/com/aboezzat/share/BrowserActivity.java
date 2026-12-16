@@ -78,6 +78,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 
 import okhttp3.Call;
 import okhttp3.Callback;
@@ -106,6 +108,7 @@ public class BrowserActivity extends Activity {
     // It shows the page only, without the full browser chrome or auto-casting.
     private boolean hiddenSocialDebug = false;
     private boolean hiddenSocialCastStarted = false;
+    private volatile boolean xSyndicationExtractionStarted = false;
     private final android.os.Handler hiddenSocialHandler = new android.os.Handler(android.os.Looper.getMainLooper());
     private Runnable hiddenSocialAutoCastRunnable;
     private long hiddenSocialCaptureStartedAtMs = 0L;
@@ -556,6 +559,10 @@ public class BrowserActivity extends Activity {
         tikTokLiveAutoCastPending = getIntent() != null
                 && getIntent().getBooleanExtra("auto_cast_tiktok_live", false);
         addNewTab(startUrl);
+        // X's public syndication payload exposes the original muxed MP4 (audio + video),
+        // matching the successful Receiver extraction path. Run it on Cast before
+        // relying on WebView's separate rendition capture.
+        if (hiddenSocialCapture && isXPageUrl(startUrl)) extractXViaSyndication(startUrl);
         if (getIntent() != null && getIntent().getBooleanExtra("open_fg_code_dialog", false)) {
             getIntent().removeExtra("open_fg_code_dialog");
             showFgCodeDialog();
@@ -2533,6 +2540,128 @@ public class BrowserActivity extends Activity {
             if (requests.contains(key) || requests.size() >= 64) return false;
             return requests.add(key);
         }
+    }
+
+    private void extractXViaSyndication(String postUrl) {
+        if (!hiddenSocialCapture || xSyndicationExtractionStarted || hiddenSocialCastStarted
+                || postUrl == null || postUrl.trim().isEmpty()) return;
+        final String postId;
+        try {
+            java.util.regex.Matcher id = java.util.regex.Pattern.compile("/status/(\\d+)")
+                    .matcher(Uri.parse(postUrl).getPath() == null ? "" : Uri.parse(postUrl).getPath());
+            if (!id.find()) return;
+            postId = id.group(1);
+        } catch (Exception ignored) { return; }
+        xSyndicationExtractionStarted = true;
+        final String token;
+        try {
+            double value = (Double.parseDouble(postId) / 1.0e15d) * Math.PI;
+            BigDecimal number = BigDecimal.valueOf(value).stripTrailingZeros();
+            BigDecimal integerPart = number.setScale(0, RoundingMode.DOWN);
+            StringBuilder encoded = new StringBuilder(integerPart.toBigInteger().toString(36));
+            BigDecimal fraction = number.subtract(integerPart).abs();
+            if (fraction.signum() != 0) {
+                encoded.append('.');
+                for (int i = 0; i < 24 && fraction.signum() != 0; i++) {
+                    fraction = fraction.multiply(BigDecimal.valueOf(36));
+                    int digit = fraction.intValue();
+                    encoded.append(Character.forDigit(digit, 36));
+                    fraction = fraction.subtract(BigDecimal.valueOf(digit));
+                }
+            }
+            token = encoded.toString().replace("0", "").replace(".", "");
+        } catch (Exception error) {
+            xSyndicationExtractionStarted = false;
+            return;
+        }
+        final String endpoint = "https://cdn.syndication.twimg.com/tweet-result?id="
+                + postId + "&token=" + Uri.encode(token);
+        Request request = new Request.Builder().url(endpoint)
+                .header("User-Agent", "Googlebot")
+                .header("Accept", "application/json,text/plain,*/*")
+                .header("Referer", "https://platform.twitter.com/")
+                .get().build();
+        client.newBuilder()
+                .connectTimeout(7, java.util.concurrent.TimeUnit.SECONDS)
+                .readTimeout(9, java.util.concurrent.TimeUnit.SECONDS)
+                .callTimeout(12, java.util.concurrent.TimeUnit.SECONDS)
+                .build().newCall(request).enqueue(new Callback() {
+            @Override public void onFailure(Call call, IOException error) {
+                Log.w(TAG, "X syndication extraction failed", error);
+                xSyndicationExtractionStarted = false;
+            }
+
+            @Override public void onResponse(Call call, Response response) {
+                String selectedUrl = "";
+                try (Response closeable = response) {
+                    if (!closeable.isSuccessful() || closeable.body() == null) {
+                        xSyndicationExtractionStarted = false;
+                        return;
+                    }
+                    String json = closeable.body().string();
+                    if (json == null || json.length() > 2 * 1024 * 1024) {
+                        xSyndicationExtractionStarted = false;
+                        return;
+                    }
+                    JSONObject root = new JSONObject(json);
+                    JSONArray lists = new JSONArray();
+                    JSONArray direct = root.optJSONArray("mediaDetails");
+                    if (direct != null) lists.put(direct);
+                    JSONObject quoted = root.optJSONObject("quoted_tweet");
+                    if (quoted != null && quoted.optJSONArray("mediaDetails") != null) {
+                        lists.put(quoted.optJSONArray("mediaDetails"));
+                    }
+                    long bestBitrate = Long.MIN_VALUE;
+                    for (int li = 0; li < lists.length(); li++) {
+                        JSONArray media = lists.optJSONArray(li);
+                        if (media == null) continue;
+                        for (int i = 0; i < media.length(); i++) {
+                            JSONObject item = media.optJSONObject(i);
+                            JSONObject info = item == null ? null : item.optJSONObject("video_info");
+                            JSONArray variants = info == null ? null : info.optJSONArray("variants");
+                            if (variants == null) continue;
+                            for (int j = 0; j < variants.length(); j++) {
+                                JSONObject variant = variants.optJSONObject(j);
+                                if (variant == null || !"video/mp4".equalsIgnoreCase(
+                                        variant.optString("content_type", ""))) continue;
+                                String candidate = variant.optString("url", "").trim()
+                                        .replace("\\/", "/").replace("&amp;", "&");
+                                Uri mediaUri = Uri.parse(candidate);
+                                String host = mediaUri.getHost() == null ? "" : mediaUri.getHost().toLowerCase(Locale.ROOT);
+                                if (!("https".equalsIgnoreCase(mediaUri.getScheme())
+                                        && (host.equals("video.twimg.com") || host.endsWith(".video.twimg.com")))) continue;
+                                long bitrate = variant.optLong("bitrate", 0L);
+                                if (bitrate > bestBitrate) {
+                                    bestBitrate = bitrate;
+                                    selectedUrl = candidate;
+                                }
+                            }
+                        }
+                    }
+                } catch (Exception error) {
+                    Log.w(TAG, "X syndication response parse failed", error);
+                    xSyndicationExtractionStarted = false;
+                    return;
+                }
+                if (selectedUrl.isEmpty()) {
+                    xSyndicationExtractionStarted = false;
+                    return;
+                }
+                final String muxedMp4 = selectedUrl;
+                runOnUiThread(() -> {
+                    if (!hiddenSocialCapture || hiddenSocialCastStarted || isFinishing() || isDestroyed()) return;
+                    hiddenSocialCastStarted = true;
+                    if (hiddenSocialLoadingOverlay != null) hiddenSocialLoadingOverlay.setVisibility(View.GONE);
+                    Map<String, String> headers = new LinkedHashMap<>();
+                    headers.put("User-Agent", "Googlebot");
+                    headers.put("Referer", "https://platform.twitter.com/");
+                    headers.put("Accept", "*/*");
+                    Toast.makeText(BrowserActivity.this, "تم استخراج فيديو X بالصوت والصورة، جاري الإرسال…",
+                            Toast.LENGTH_SHORT).show();
+                    castToTv(muxedMp4, null, headers);
+                });
+            }
+        });
     }
 
     private void scheduleHiddenSocialAutoCast() {
