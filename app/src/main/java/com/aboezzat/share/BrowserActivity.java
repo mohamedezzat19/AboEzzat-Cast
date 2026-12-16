@@ -4277,6 +4277,11 @@ public class BrowserActivity extends Activity {
         if (audioUrl != null && !audioUrl.trim().isEmpty()) payload.put("audio", audioUrl);
         JSONObject headers = new JSONObject();
         String youtubePage = getCurrentYouTubePageUrl();
+        // X post URLs must reach Receiver exactly like an Android share of the same
+        // post. Do not attach Cast's synthetic browser UA/Referer/Origin: those
+        // headers describe the hidden WebView request, not the user's direct share,
+        // and can change Receiver's social extraction path or suppress A/V discovery.
+        boolean xSourcePage = isXPageUrl(videoUrl);
         // Preserve the original TikTok watch page with its signed CDN URL so the
         // Receiver can resolve a fresh stream instead of replaying a detached Akamai URL.
         String tiktokSourcePage = null;
@@ -4289,7 +4294,7 @@ public class BrowserActivity extends Activity {
         // YouTube and TikTok keep their provider-specific request identities.
         boolean genericHls = youtubePage == null && !isTikTokCdnVideoUrl(videoUrl)
                 && isHlsManifestUrl(videoUrl);
-        if (!genericHls) {
+        if (!genericHls && !xSourcePage) {
             // The extracted googlevideo URLs were resolved with NewPipe's Firefox
             // fallback UA. Receiver must use the same UA for video and companion audio.
             headers.put("user-agent", youtubePage != null
@@ -4322,7 +4327,7 @@ public class BrowserActivity extends Activity {
         WebView current = getCurrentWebView();
         String referer = youtubePage;
         if (referer == null && current != null) referer = current.getUrl();
-        if (!genericHls && referer != null
+        if (!genericHls && !xSourcePage && referer != null
                 && (referer.startsWith("http://") || referer.startsWith("https://"))) {
             // Preserve the exact TikTok media-request Referer/Origin captured from WebView.
             // The current page URL is only a fallback for sources without captured headers.
