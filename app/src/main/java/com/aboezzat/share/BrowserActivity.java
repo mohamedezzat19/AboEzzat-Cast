@@ -1602,6 +1602,10 @@ public class BrowserActivity extends Activity {
                             || lowerUrl.contains("google_ads") || lowerUrl.contains("ad-interrupting");
                     if (!isJunk) {
                         int type = classifyCapturedMedia(reqUrl);
+                        // X serves alternate audio as its own HLS playlist under /audio/.
+                        // The generic .m3u8 rule calls that video unless request context
+                        // is checked first, which silently drops the audio rendition.
+                        if (isXPageUrl(requestPageUrl) && isXAudioRequest(reqUrl, request)) type = 2;
                         if (type != 0) {
                             String cleanMedia = reqUrl.replaceAll("&bytestart=\\d+", "")
                                     .replaceAll("&byteend=\\d+", "");
@@ -2101,6 +2105,30 @@ public class BrowserActivity extends Activity {
         } catch (Exception ignored) { return false; }
     }
 
+    // Match Receiver's proven X audio detection: CDN path or an audio-only Accept header.
+    // X audio playlists may also end in .m3u8, so URL extension alone is not enough.
+    private boolean isXAudioRequest(String value, WebResourceRequest request) {
+        if (value == null) return false;
+        try {
+            Uri uri = Uri.parse(value);
+            String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(Locale.ROOT);
+            String path = uri.getPath() == null ? "" : uri.getPath().toLowerCase(Locale.ROOT);
+            if (!"video.twimg.com".equals(host)) return false;
+            if (path.contains("/audio/") || path.contains("/aud/")) return true;
+            Map<String, String> headers = request == null ? null : request.getRequestHeaders();
+            if (headers != null) {
+                for (Map.Entry<String, String> entry : headers.entrySet()) {
+                    if (entry.getKey() == null || entry.getValue() == null
+                            || !"accept".equalsIgnoreCase(entry.getKey())) continue;
+                    String accept = entry.getValue().toLowerCase(Locale.ROOT).trim();
+                    if ((accept.startsWith("audio/") || accept.contains("audio/mpeg"))
+                            && !accept.contains("video/") && !accept.contains("*/*")) return true;
+                }
+            }
+        } catch (Exception ignored) { }
+        return false;
+    }
+
     private boolean isInstagramPageUrl(String value) {
         if (value == null || value.trim().isEmpty()) return false;
         try {
@@ -2544,7 +2572,7 @@ public class BrowserActivity extends Activity {
             // is usually available immediately; Threads gets a little extra time for DASH.
             long quietWindowMs = isInstagramPageUrl(activePageUrl) ? 1800L
                     : isThreadsPageUrl(activePageUrl) ? 2600L
-                    : isXPageUrl(activePageUrl) ? 1800L : 5000L;
+                    : isXPageUrl(activePageUrl) ? 4500L : 5000L;
             hiddenSocialHandler.postDelayed(hiddenSocialAutoCastRunnable, quietWindowMs);
         });
     }
