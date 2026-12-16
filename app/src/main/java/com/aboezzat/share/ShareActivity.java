@@ -334,25 +334,24 @@ public class ShareActivity extends Activity {
                 || host.equals("threads.com") || host.endsWith(".threads.com");
         boolean facebookHost = host.equals("facebook.com") || host.endsWith(".facebook.com")
                 || host.equals("fb.watch") || host.equals("m.facebook.com");
-        if (instagramHost || threadsHost) {
+        boolean xHost = host.equals("x.com") || host.endsWith(".x.com")
+                || host.equals("twitter.com") || host.endsWith(".twitter.com");
+        if (instagramHost || threadsHost || xHost) {
             if (targetTvIp.isEmpty()) {
                 Toast.makeText(this, "يرجى تعيين عنوان IP الشاشة أولاً", Toast.LENGTH_LONG).show();
                 finish();
                 return;
             }
-            // Open the dedicated hidden-capture WebView in visible diagnostic mode.
-            // Keep the original BrowserActivity chrome hidden; show only its page surface.
-            Intent debugBrowser = new Intent(this, HiddenBrowserActivity.class);
-            debugBrowser.putExtra("url", url);
-            debugBrowser.putExtra("hidden_social_capture", true);
-            // Instagram extraction is confirmed: run it fully hidden.
-            // Instagram and Threads both run in the dedicated hidden capture WebView.
-            debugBrowser.putExtra("hidden_social_debug", false);
+            // Instagram, Threads and X use the same fully hidden capture engine.
+            Intent hiddenBrowser = new Intent(this, HiddenBrowserActivity.class);
+            hiddenBrowser.putExtra("url", url);
+            hiddenBrowser.putExtra("hidden_social_capture", true);
+            hiddenBrowser.putExtra("hidden_social_debug", false);
             try {
-                startActivity(debugBrowser);
+                startActivity(hiddenBrowser);
                 overridePendingTransition(0, 0);
             } catch (Exception error) {
-                Toast.makeText(this, "تعذر فتح نافذة فحص المتصفح", Toast.LENGTH_LONG).show();
+                Toast.makeText(this, "تعذر تشغيل الالتقاط المخفي", Toast.LENGTH_LONG).show();
             }
             finish();
             return;
