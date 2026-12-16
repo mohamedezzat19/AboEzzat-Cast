@@ -256,7 +256,9 @@ public class BrowserActivity extends Activity {
             host = host.toLowerCase(Locale.ROOT);
             return host.equals("instagram.com") || host.endsWith(".instagram.com")
                     || host.equals("threads.net") || host.endsWith(".threads.net")
-                    || host.equals("threads.com") || host.endsWith(".threads.com");
+                    || host.equals("threads.com") || host.endsWith(".threads.com")
+                    || host.equals("x.com") || host.endsWith(".x.com")
+                    || host.equals("twitter.com") || host.endsWith(".twitter.com");
         } catch (Exception ignored) {
             return false;
         }
@@ -1443,15 +1445,17 @@ public class BrowserActivity extends Activity {
                         && isThreadsPageUrl(requestPageUrl)
                         && "GET".equalsIgnoreCase(request.getMethod())
                         && isSocialPlaybackRequestCandidate(request, reqUrl);
-                if (threadsPlaybackCandidate && activePlaybackKey.isEmpty()) {
+                boolean xPlaybackCandidate = view == activeWebView && isXPageUrl(requestPageUrl)
+                        && "GET".equalsIgnoreCase(request.getMethod()) && isXVideoCdnRequest(reqUrl);
+                if ((threadsPlaybackCandidate || xPlaybackCandidate) && activePlaybackKey.isEmpty()) {
                     synchronized (BrowserActivity.this) {
                         if (activePlaybackKey.isEmpty()) {
-                            activePlaybackKey = "threads-network:" + requestPageUrl;
+                            activePlaybackKey = (xPlaybackCandidate ? "x-network:" : "threads-network:") + requestPageUrl;
                         }
                     }
                 }
                 boolean socialPlaybackNetworkCapture = view == activeWebView && dedicatedSocialPage
-                        && (!activePlaybackKey.isEmpty() || threadsPlaybackCandidate)
+                        && (!activePlaybackKey.isEmpty() || threadsPlaybackCandidate || xPlaybackCandidate)
                         && "GET".equalsIgnoreCase(request.getMethod());
 
                 // TikTok VOD sometimes loads its signed MP4 CDN request from a player
@@ -2046,6 +2050,19 @@ public class BrowserActivity extends Activity {
                 .trim();
     }
 
+    private boolean isXVideoCdnRequest(String value) {
+        if (value == null || value.length() > 8192) return false;
+        try {
+            Uri uri = Uri.parse(value);
+            String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(Locale.ROOT);
+            String path = uri.getPath() == null ? "" : uri.getPath().toLowerCase(Locale.ROOT);
+            return "https".equalsIgnoreCase(uri.getScheme()) && host.equals("video.twimg.com")
+                    && (path.endsWith(".mp4") || path.endsWith(".m3u8")
+                    || path.contains("/ext_tw_video/") || path.contains("/amplify_video/")
+                    || path.contains("/tweet_video/"));
+        } catch (Exception ignored) { return false; }
+    }
+
     private boolean isInstagramPageUrl(String value) {
         if (value == null || value.trim().isEmpty()) return false;
         try {
@@ -2064,6 +2081,17 @@ public class BrowserActivity extends Activity {
             host = host.toLowerCase(Locale.ROOT);
             return host.equals("threads.net") || host.endsWith(".threads.net")
                     || host.equals("threads.com") || host.endsWith(".threads.com");
+        } catch (Exception ignored) { return false; }
+    }
+
+    private boolean isXPageUrl(String value) {
+        if (value == null || value.trim().isEmpty()) return false;
+        try {
+            String host = Uri.parse(value).getHost();
+            if (host == null) return false;
+            host = host.toLowerCase(Locale.ROOT);
+            return host.equals("x.com") || host.endsWith(".x.com")
+                    || host.equals("twitter.com") || host.endsWith(".twitter.com");
         } catch (Exception ignored) { return false; }
     }
 
