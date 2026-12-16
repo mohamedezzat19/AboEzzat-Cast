@@ -2931,9 +2931,13 @@ public class BrowserActivity extends Activity {
             runOnUiThread(() -> {
                 if (capturedMediaAdapter != null) capturedMediaAdapter.notifyDataSetChanged();
                 if (btnCast != null) btnCast.setText("📺 " + capturedList.size());
-                Toast.makeText(BrowserActivity.this,
-                        "تم العثور على " + variants.size() + " جودة HLS متاحة",
-                        Toast.LENGTH_SHORT).show();
+                // Share-sheet capture stays silent while extracting; the only user-facing
+                // confirmation is emitted after Receiver accepts the playback request.
+                if (!hiddenSocialCapture) {
+                    Toast.makeText(BrowserActivity.this,
+                            "تم العثور على " + variants.size() + " جودة HLS متاحة",
+                            Toast.LENGTH_SHORT).show();
+                }
             });
         });
     }
@@ -4328,6 +4332,11 @@ public class BrowserActivity extends Activity {
         }
         if (youtubePage != null) payload.put("sourceUrl", youtubePage);
         else if (tiktokSourcePage != null) payload.put("sourceUrl", tiktokSourcePage);
+        else if (isXPageUrl(activePageUrl)) {
+            // Keep the original X post alongside its signed video.twimg.com HLS URL.
+            // Receiver can retain provider context and include the source post in diagnostics.
+            payload.put("sourceUrl", activePageUrl);
+        }
         payload.put("headers", headers);
         RequestBody body = RequestBody.create(
                 MediaType.parse("application/json; charset=utf-8"), payload.toString());
