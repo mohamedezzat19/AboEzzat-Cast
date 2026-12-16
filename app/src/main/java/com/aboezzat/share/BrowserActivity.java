@@ -2671,6 +2671,24 @@ public class BrowserActivity extends Activity {
             if (hiddenSocialAutoCastRunnable != null) hiddenSocialHandler.removeCallbacks(hiddenSocialAutoCastRunnable);
             hiddenSocialAutoCastRunnable = () -> {
                 if (!hiddenSocialCapture || hiddenSocialCastStarted || isFinishing() || isDestroyed()) return;
+                // X's direct syndication request is the preferred A/V source.
+                // Do not let the short WebView quiet-window timer race it and send
+                // a silent HLS rendition before the muxed MP4 request completes.
+                if (isXPageUrl(activePageUrl) && xSyndicationExtractionStarted) {
+                    long extractionElapsed = System.currentTimeMillis() - hiddenSocialCaptureStartedAtMs;
+                    if (extractionElapsed < 16000L) {
+                        hiddenSocialHandler.postDelayed(hiddenSocialAutoCastRunnable, 500L);
+                        return;
+                    }
+                    xSyndicationExtractionStarted = false;
+                    hiddenSocialCastStarted = true;
+                    if (hiddenSocialLoadingOverlay != null) hiddenSocialLoadingOverlay.setVisibility(View.GONE);
+                    Toast.makeText(BrowserActivity.this,
+                            "تعذر إكمال استخراج فيديو X؛ لم يتم إرسال نسخة صامتة.", Toast.LENGTH_LONG).show();
+                    hiddenSocialCapture = false;
+                    finish();
+                    return;
+                }
                 CapturedMedia bestVideo = null;
                 CapturedMedia bestAudio = null;
                 synchronized (capturedList) {
