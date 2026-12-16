@@ -2482,8 +2482,16 @@ public class BrowserActivity extends Activity {
                 }
                 if (bestVideo == null) return;
                 hiddenSocialCastStarted = true;
-                castToTv(bestVideo.url, bestAudio == null ? null : bestAudio.url,
-                        bestVideo.requestHeaders, bestVideo.maxVideoHeight);
+                // X's original post URL is already known to work when shared directly
+                // to Receiver: its social extractor resolves the complete A/V rendition.
+                // Do not send a detached video.twimg.com HLS variant from Cast, because
+                // that can omit X's alternate audio rendition.
+                if (isXPageUrl(activePageUrl)) {
+                    castToTv(activePageUrl, null, null, 0);
+                } else {
+                    castToTv(bestVideo.url, bestAudio == null ? null : bestAudio.url,
+                            bestVideo.requestHeaders, bestVideo.maxVideoHeight);
+                }
             };
             // Keep the audio-pairing window short: Instagram's verified rendition
             // is usually available immediately; Threads gets a little extra time for DASH.
