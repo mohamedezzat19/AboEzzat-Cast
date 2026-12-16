@@ -2885,9 +2885,11 @@ public class BrowserActivity extends Activity {
                 if (!captureKey.equals(activePlaybackKey)) return;
                 if (capturedMediaAdapter != null) capturedMediaAdapter.notifyDataSetChanged();
                 if (btnCast != null) btnCast.setText("📺 " + capturedList.size());
-                Toast.makeText(BrowserActivity.this,
-                        "تم العثور على " + reps.size() + " جودة DASH فعلية",
-                        Toast.LENGTH_SHORT).show();
+                if (!hiddenSocialCapture) {
+                    Toast.makeText(BrowserActivity.this,
+                            "تم العثور على " + reps.size() + " جودة DASH فعلية",
+                            Toast.LENGTH_SHORT).show();
+                }
             });
         });
     }
