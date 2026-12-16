@@ -1484,7 +1484,8 @@ public class BrowserActivity extends Activity {
                         && "GET".equalsIgnoreCase(request.getMethod())
                         && isSocialPlaybackRequestCandidate(request, reqUrl);
                 boolean xPlaybackCandidate = view == activeWebView && isXPageUrl(requestPageUrl)
-                        && "GET".equalsIgnoreCase(request.getMethod()) && isXVideoCdnRequest(reqUrl);
+                        && "GET".equalsIgnoreCase(request.getMethod())
+                        && (isXVideoCdnRequest(reqUrl) || isXAudioRequest(reqUrl, request));
                 if ((threadsPlaybackCandidate || xPlaybackCandidate) && activePlaybackKey.isEmpty()) {
                     synchronized (BrowserActivity.this) {
                         if (activePlaybackKey.isEmpty()) {
@@ -2098,10 +2099,11 @@ public class BrowserActivity extends Activity {
             Uri uri = Uri.parse(value);
             String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(Locale.ROOT);
             String path = uri.getPath() == null ? "" : uri.getPath().toLowerCase(Locale.ROOT);
-            return "https".equalsIgnoreCase(uri.getScheme()) && host.equals("video.twimg.com")
+            return "https".equalsIgnoreCase(uri.getScheme())
+                    && (host.equals("video.twimg.com") || host.endsWith(".twimg.com"))
                     && (path.endsWith(".mp4") || path.endsWith(".m3u8")
                     || path.contains("/ext_tw_video/") || path.contains("/amplify_video/")
-                    || path.contains("/tweet_video/"));
+                    || path.contains("/tweet_video/") || path.contains("/audio/") || path.contains("/aud/"));
         } catch (Exception ignored) { return false; }
     }
 
@@ -2113,7 +2115,7 @@ public class BrowserActivity extends Activity {
             Uri uri = Uri.parse(value);
             String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(Locale.ROOT);
             String path = uri.getPath() == null ? "" : uri.getPath().toLowerCase(Locale.ROOT);
-            if (!"video.twimg.com".equals(host)) return false;
+            if (!("video.twimg.com".equals(host) || host.endsWith(".twimg.com"))) return false;
             if (path.contains("/audio/") || path.contains("/aud/")) return true;
             Map<String, String> headers = request == null ? null : request.getRequestHeaders();
             if (headers != null) {
@@ -2219,7 +2221,7 @@ public class BrowserActivity extends Activity {
                 "if(window.__aboGenericAutoCaptureV3)return;window.__aboGenericAutoCaptureV3=true;" +
                 "function area(v){try{var r=v.getBoundingClientRect();var w=Math.max(0,Math.min(innerWidth,r.right)-Math.max(0,r.left));var h=Math.max(0,Math.min(innerHeight,r.bottom)-Math.max(0,r.top));return w*h;}catch(e){return 0;}}" +
                 "function visible(v){return area(v)>Math.max(12000,(innerWidth*innerHeight)*0.025);}" +
-                "function audio(l){return /mime(?:_|-)?type=audio|mime=audio|type=audio|content[_-]?type=audio|dash_ln_heaac|audio_dash|\\.(aac|m4a|mp3|opus|ogg)(?:[?#]|$)/i.test(l);}" +
+                "function audio(l){return /\\/audio\\/|\\/aud\\/|mime(?:_|-)?type=audio|mime=audio|type=audio|content[_-]?type=audio|dash_ln_heaac|audio_dash|\\.(aac|m4a|mp3|opus|ogg)(?:[?#]|$)/i.test(l);}" +
                 "function video(l){return /mime(?:_|-)?type=video|mime=video|type=video|content[_-]?type=video|application\\/(?:vnd\\.apple\\.mpegurl|x-mpegurl|dash\\+xml)|format=(?:m3u8|mpd)|playlist\\.m3u8|chunklist|video\\/|pull-|\\.(m3u8|mpd|mp4|m4v|webm|flv|mov)(?:[?#]|$)/i.test(l);}" +
                 "function send(u,title,poster){try{if(!u||!/^https?:/i.test(u))return;var l=u.toLowerCase();" +
                 "if(/\\.(jpg|jpeg|png|webp|gif|bmp|svg|ts|m4s|js|css|woff2?)(?:[?#]|$)/i.test(l))return;" +
