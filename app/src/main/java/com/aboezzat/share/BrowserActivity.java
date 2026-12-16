@@ -108,6 +108,8 @@ public class BrowserActivity extends Activity {
     private boolean hiddenSocialCastStarted = false;
     private final android.os.Handler hiddenSocialHandler = new android.os.Handler(android.os.Looper.getMainLooper());
     private Runnable hiddenSocialAutoCastRunnable;
+    private long hiddenSocialCaptureStartedAtMs = 0L;
+    private FrameLayout hiddenSocialLoadingOverlay;
     // Canonical YouTube watch URL reported by the page itself; WebView navigation callbacks
     // alone miss YouTube SPA transitions from the home feed to an in-page video player.
     private volatile String activeYouTubeWatchUrl = "";
@@ -396,6 +398,38 @@ public class BrowserActivity extends Activity {
         baseFrame.addView(webContainer, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         baseFrame.addView(fullScreenContainer, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
+        // Share-sheet capture uses a centered spinner, not the browser's yellow page-load bar.
+        hiddenSocialLoadingOverlay = new FrameLayout(this);
+        hiddenSocialLoadingOverlay.setVisibility(View.GONE);
+        LinearLayout loadingContent = new LinearLayout(this);
+        loadingContent.setOrientation(LinearLayout.VERTICAL);
+        loadingContent.setGravity(Gravity.CENTER);
+        loadingContent.setPadding(dp(22), dp(18), dp(22), dp(18));
+        android.graphics.drawable.GradientDrawable loadingBackground = new android.graphics.drawable.GradientDrawable();
+        loadingBackground.setColor(Color.argb(225, 12, 22, 38));
+        loadingBackground.setCornerRadius(dp(18));
+        loadingBackground.setStroke(dp(1), Color.argb(150, 100, 150, 205));
+        loadingContent.setBackground(loadingBackground);
+        ProgressBar socialSpinner = new ProgressBar(this);
+        socialSpinner.setIndeterminate(true);
+        if (android.os.Build.VERSION.SDK_INT >= 21) {
+            socialSpinner.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(Color.WHITE));
+        }
+        loadingContent.addView(socialSpinner, new LinearLayout.LayoutParams(dp(42), dp(42)));
+        TextView loadingLabel = new TextView(this);
+        loadingLabel.setText("جاري استخراج الفيديو وإرساله");
+        loadingLabel.setTextColor(Color.WHITE);
+        loadingLabel.setTextSize(13);
+        loadingLabel.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams loadingLabelParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        loadingLabelParams.topMargin = dp(10);
+        loadingContent.addView(loadingLabel, loadingLabelParams);
+        hiddenSocialLoadingOverlay.addView(loadingContent, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        baseFrame.addView(hiddenSocialLoadingOverlay, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
         rootLayout.addView(baseFrame, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1.0f));
 
         bottomBar = new LinearLayout(this);
@@ -482,6 +516,10 @@ public class BrowserActivity extends Activity {
         hiddenSocialDebug = hiddenSocialCapture && getIntent() != null
                 && getIntent().getBooleanExtra("hidden_social_debug", false);
         if (hiddenSocialCapture) {
+            hiddenSocialCaptureStartedAtMs = System.currentTimeMillis();
+            if (!hiddenSocialDebug && hiddenSocialLoadingOverlay != null) {
+                hiddenSocialLoadingOverlay.setVisibility(View.VISIBLE);
+            }
             // Dedicated social WebView: never show the full browser's address bar,
             // tabs, controls or app navigation.
             topBar.setVisibility(View.GONE);
@@ -2481,22 +2519,32 @@ public class BrowserActivity extends Activity {
                     }
                 }
                 if (bestVideo == null) return;
-                hiddenSocialCastStarted = true;
-                // X's original post URL is already known to work when shared directly
-                // to Receiver: its social extractor resolves the complete A/V rendition.
-                // Do not send a detached video.twimg.com HLS variant from Cast, because
-                // that can omit X's alternate audio rendition.
-                if (isXPageUrl(activePageUrl)) {
-                    castToTv(activePageUrl, null, null, 0);
-                } else {
-                    castToTv(bestVideo.url, bestAudio == null ? null : bestAudio.url,
-                            bestVideo.requestHeaders, bestVideo.maxVideoHeight);
+                // X exposes separate video and alternate-audio HLS renditions. Keep
+                // extraction on Cast and wait for the HLS master parser to pair audio;
+                // never hand the post URL to Receiver as an extraction shortcut.
+                if (isXPageUrl(activePageUrl) && bestAudio == null) {
+                    long elapsed = System.currentTimeMillis() - hiddenSocialCaptureStartedAtMs;
+                    if (elapsed < 15000L) {
+                        hiddenSocialHandler.postDelayed(hiddenSocialAutoCastRunnable, 650L);
+                        return;
+                    }
+                    hiddenSocialCastStarted = true;
+                    if (hiddenSocialLoadingOverlay != null) hiddenSocialLoadingOverlay.setVisibility(View.GONE);
+                    Toast.makeText(BrowserActivity.this,
+                            "تعذر استخراج مسار الصوت من X؛ لم يتم إرسال فيديو صامت.", Toast.LENGTH_LONG).show();
+                    hiddenSocialCapture = false;
+                    finish();
+                    return;
                 }
+                hiddenSocialCastStarted = true;
+                castToTv(bestVideo.url, bestAudio == null ? null : bestAudio.url,
+                        bestVideo.requestHeaders, bestVideo.maxVideoHeight);
             };
             // Keep the audio-pairing window short: Instagram's verified rendition
             // is usually available immediately; Threads gets a little extra time for DASH.
             long quietWindowMs = isInstagramPageUrl(activePageUrl) ? 1800L
-                    : isThreadsPageUrl(activePageUrl) ? 2600L : 5000L;
+                    : isThreadsPageUrl(activePageUrl) ? 2600L
+                    : isXPageUrl(activePageUrl) ? 1800L : 5000L;
             hiddenSocialHandler.postDelayed(hiddenSocialAutoCastRunnable, quietWindowMs);
         });
     }
@@ -4895,8 +4943,8 @@ public class BrowserActivity extends Activity {
                 private void finishSend(boolean accepted, String detail) {
                     runOnUiThread(() -> {
                     if (hiddenSocialCapture) {
-                        // Hidden Instagram/Threads capture should still give the user
-                        // the same visible success confirmation as every manual send.
+                        if (hiddenSocialLoadingOverlay != null) hiddenSocialLoadingOverlay.setVisibility(View.GONE);
+                        // Hidden social capture confirms only after Receiver accepts the prepared media.
                         Toast.makeText(BrowserActivity.this,
                                 accepted ? "تم الإرسال ✅"
                                         : "فشل الإرسال ❌: " + detail,
@@ -4910,6 +4958,7 @@ public class BrowserActivity extends Activity {
                     }
                     if (hiddenSocialCapture) {
                         hiddenSocialCapture = false;
+                        if (hiddenSocialLoadingOverlay != null) hiddenSocialLoadingOverlay.setVisibility(View.GONE);
                         if (hiddenSocialAutoCastRunnable != null) hiddenSocialHandler.removeCallbacks(hiddenSocialAutoCastRunnable);
                         finish();
                     }
