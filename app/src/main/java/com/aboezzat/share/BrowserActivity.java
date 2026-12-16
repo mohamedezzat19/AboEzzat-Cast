@@ -2389,7 +2389,12 @@ public class BrowserActivity extends Activity {
                     // does not erase the URL while its MIME verification is running.
                     boolean keepThreadsNetworkCapture = isThreadsPageUrl(activePageUrl)
                             && activePlaybackKey.startsWith("threads-network:");
-                    if (!keepTikTokLiveCapture && !keepThreadsNetworkCapture
+                    // X can request its separate audio playlist before the DOM player
+                    // bridge reports the active video. Preserve that page-scoped capture
+                    // generation; replacing it here clears the already captured audio.
+                    boolean keepXNetworkCapture = isXPageUrl(activePageUrl)
+                            && activePlaybackKey.startsWith("x-network:");
+                    if (!keepTikTokLiveCapture && !keepThreadsNetworkCapture && !keepXNetworkCapture
                             && !key.equals(activePlaybackKey)) {
                         activePlaybackKey = key;
                         clearCapturedMedia();
