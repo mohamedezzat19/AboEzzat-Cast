@@ -1150,7 +1150,7 @@ public class BrowserActivity extends Activity {
 
         // Instagram share capture gets a desktop identity before its first request.
         // All ordinary browsing and every other social platform keep their existing UA.
-        if (hiddenSocialCapture && (isInstagramPageUrl(url) || isThreadsPageUrl(url))) {
+        if (hiddenSocialCapture && (isInstagramPageUrl(url) || isThreadsPageUrl(url) || isXPageUrl(url))) {
             settings.setUserAgentString(getInstagramDesktopUserAgent());
             settings.setUseWideViewPort(true);
             settings.setLoadWithOverviewMode(false);
@@ -1352,7 +1352,7 @@ public class BrowserActivity extends Activity {
                 // Keep the user in TikTok Web and let its own SPA/player handle the item.
                 String currentUrl = view == null ? activePageUrl : view.getUrl();
                 if (view != null && hiddenSocialCapture
-                        && (isInstagramPageUrl(targetUrl) || isThreadsPageUrl(targetUrl))) {
+                        && (isInstagramPageUrl(targetUrl) || isThreadsPageUrl(targetUrl) || isXPageUrl(targetUrl))) {
                     view.getSettings().setUserAgentString(getInstagramDesktopUserAgent());
                     view.getSettings().setUseWideViewPort(true);
                     view.getSettings().setLoadWithOverviewMode(false);
@@ -1392,7 +1392,7 @@ public class BrowserActivity extends Activity {
                 String lower = targetUrl == null ? "" : targetUrl.toLowerCase(Locale.ROOT);
                 String currentUrl = view == null ? activePageUrl : view.getUrl();
                 if (view != null && hiddenSocialCapture
-                        && (isInstagramPageUrl(targetUrl) || isThreadsPageUrl(targetUrl))) {
+                        && (isInstagramPageUrl(targetUrl) || isThreadsPageUrl(targetUrl) || isXPageUrl(targetUrl))) {
                     view.getSettings().setUserAgentString(getInstagramDesktopUserAgent());
                     view.getSettings().setUseWideViewPort(true);
                     view.getSettings().setLoadWithOverviewMode(false);
@@ -1684,7 +1684,7 @@ public class BrowserActivity extends Activity {
                     }
                 }
                 if (loadedUrl != null && hiddenSocialCapture
-                        && (isInstagramPageUrl(loadedUrl) || isThreadsPageUrl(loadedUrl))) {
+                        && (isInstagramPageUrl(loadedUrl) || isThreadsPageUrl(loadedUrl) || isXPageUrl(loadedUrl))) {
                     view.getSettings().setUserAgentString(getInstagramDesktopUserAgent());
                     view.getSettings().setUseWideViewPort(true);
                     view.getSettings().setLoadWithOverviewMode(false);
@@ -3499,7 +3499,7 @@ public class BrowserActivity extends Activity {
         etUrl.setText(target);
         // Set TikTok's Android identity before its first document request.
         // All other sites retain their configured User-Agent behavior.
-        if (hiddenSocialCapture && (isInstagramPageUrl(target) || isThreadsPageUrl(target))) {
+        if (hiddenSocialCapture && (isInstagramPageUrl(target) || isThreadsPageUrl(target) || isXPageUrl(target))) {
             current.getSettings().setSupportMultipleWindows(false);
             current.getSettings().setUseWideViewPort(true);
             current.getSettings().setLoadWithOverviewMode(false);
