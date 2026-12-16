@@ -4512,6 +4512,16 @@ public class BrowserActivity extends Activity {
         // headers describe the hidden WebView request, not the user's direct share,
         // and can change Receiver's social extraction path or suppress A/V discovery.
         boolean xSourcePage = isXPageUrl(videoUrl);
+        // A syndication MP4 is already the final muxed media file. Match the
+        // Android-share playback path: do not attach the hidden WebView's
+        // synthetic Googlebot/Chrome identity or the X post as media Referer.
+        boolean xMediaCdnUrl = false;
+        try {
+            String mediaHost = Uri.parse(videoUrl == null ? "" : videoUrl).getHost();
+            xMediaCdnUrl = mediaHost != null
+                    && (mediaHost.equalsIgnoreCase("video.twimg.com")
+                    || mediaHost.toLowerCase(Locale.ROOT).endsWith(".video.twimg.com"));
+        } catch (Exception ignored) {}
         // Preserve the original TikTok watch page with its signed CDN URL so the
         // Receiver can resolve a fresh stream instead of replaying a detached Akamai URL.
         String tiktokSourcePage = null;
@@ -4524,7 +4534,7 @@ public class BrowserActivity extends Activity {
         // YouTube and TikTok keep their provider-specific request identities.
         boolean genericHls = youtubePage == null && !isTikTokCdnVideoUrl(videoUrl)
                 && isHlsManifestUrl(videoUrl);
-        if (!genericHls && !xSourcePage) {
+        if (!genericHls && !xSourcePage && !xMediaCdnUrl) {
             // The extracted googlevideo URLs were resolved with NewPipe's Firefox
             // fallback UA. Receiver must use the same UA for video and companion audio.
             headers.put("user-agent", youtubePage != null
@@ -4535,7 +4545,7 @@ public class BrowserActivity extends Activity {
         // Replay the browser request context for generic media as well as TikTok.
         // Protected HLS URLs may require the original Referer, Origin, Cookie, or User-Agent.
         // Keep YouTube's separately resolved stream identity untouched.
-        if (youtubePage == null && capturedHeaders != null) {
+        if (youtubePage == null && capturedHeaders != null && !xMediaCdnUrl) {
             for (java.util.Map.Entry<String, String> entry : capturedHeaders.entrySet()) {
                 String key = entry.getKey();
                 String value = entry.getValue();
@@ -4557,7 +4567,7 @@ public class BrowserActivity extends Activity {
         WebView current = getCurrentWebView();
         String referer = youtubePage;
         if (referer == null && current != null) referer = current.getUrl();
-        if (!genericHls && !xSourcePage && referer != null
+        if (!genericHls && !xSourcePage && !xMediaCdnUrl && referer != null
                 && (referer.startsWith("http://") || referer.startsWith("https://"))) {
             // Preserve the exact TikTok media-request Referer/Origin captured from WebView.
             // The current page URL is only a fallback for sources without captured headers.
