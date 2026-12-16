@@ -2925,10 +2925,17 @@ public class BrowserActivity extends Activity {
             for (HlsVariantExtractor.Variant variant : variants) {
                 if (!captureKey.equals(activePlaybackKey)) return;
                 if (!isValidCapturedHttpUrl(variant.url) || isBlockedAdUrl(variant.url)) continue;
-                addCapturedMedia(variant.url,
-                        title == null || title.trim().isEmpty() ? "فيديو قيد التشغيل" : title,
-                        "🎬 " + variant.label + " • HLS",
-                        posterUrl, 1, headers);
+                String mediaTitle = title == null || title.trim().isEmpty()
+                        ? "فيديو قيد التشغيل" : title;
+                addCapturedMedia(variant.url, mediaTitle,
+                        "🎬 " + variant.label + " • HLS", posterUrl, 1, headers);
+                // Keep the matching alternate audio playlist paired with this exact
+                // HLS rendition. X/Twitter often serves audio separately from video.
+                if (variant.audioUrl != null && !variant.audioUrl.trim().isEmpty()
+                        && isValidCapturedHttpUrl(variant.audioUrl) && !isBlockedAdUrl(variant.audioUrl)) {
+                    addCapturedMedia(variant.audioUrl, mediaTitle,
+                            "🎵 مسار الصوت المرتبط • HLS", posterUrl, 2, headers);
+                }
             }
             runOnUiThread(() -> {
                 if (capturedMediaAdapter != null) capturedMediaAdapter.notifyDataSetChanged();
