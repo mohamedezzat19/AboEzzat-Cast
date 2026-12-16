@@ -22,10 +22,12 @@ public final class HlsVariantExtractor {
         public final String url;
         public final String label;
         public final int height;
-        Variant(String url, String label, int height) {
+        public final String audioUrl;
+        Variant(String url, String label, int height, String audioUrl) {
             this.url = url;
             this.label = label;
             this.height = height;
+            this.audioUrl = audioUrl;
         }
     }
 
@@ -33,6 +35,9 @@ public final class HlsVariantExtractor {
             Pattern.compile("(?i)RESOLUTION\\s*=\\s*\\d+x(\\d+)");
     private static final Pattern BANDWIDTH =
             Pattern.compile("(?i)BANDWIDTH\\s*=\\s*(\\d+)");
+    private static final Pattern AUDIO_GROUP = Pattern.compile("(?i)(?:^|,)\\s*AUDIO\\s*=\\s*\"([^\"]+)\"");
+    private static final Pattern GROUP_ID = Pattern.compile("(?i)(?:^|,)\\s*GROUP-ID\\s*=\\s*\"([^\"]+)\"");
+    private static final Pattern MEDIA_URI = Pattern.compile("(?i)(?:^|,)\\s*URI\\s*=\\s*\"([^\"]+)\"");
     private HlsVariantExtractor() {}
 
     public static List<Variant> extract(String manifestUrl, Map<String, String> headers) {
@@ -104,6 +109,22 @@ public final class HlsVariantExtractor {
             String body = output.toString("UTF-8");
             if (!body.startsWith("#EXTM3U") || !body.contains("#EXT-X-STREAM-INF")) return Collections.emptyList();
 
+            Map<String, String> audioGroups = new LinkedHashMap<>();
+            for (String raw : body.split("\\r?\\n")) {
+                String line = raw.trim();
+                if (!line.startsWith("#EXT-X-MEDIA:") || !line.toUpperCase(Locale.ROOT).contains("TYPE=AUDIO")) continue;
+                String attrs = line.substring("#EXT-X-MEDIA:".length());
+                Matcher group = GROUP_ID.matcher(attrs);
+                Matcher mediaUri = MEDIA_URI.matcher(attrs);
+                if (group.find() && mediaUri.find()) {
+                    try {
+                        URI resolvedAudio = base.resolve(mediaUri.group(1));
+                        if (isHttp(resolvedAudio) && resolvedAudio.getHost() != null && resolvedAudio.getUserInfo() == null) {
+                            audioGroups.put(group.group(1), resolvedAudio.toString());
+                        }
+                    } catch (Exception ignored) {}
+                }
+            }
             Map<String, Variant> unique = new LinkedHashMap<>();
             String pendingInfo = null;
             for (String raw : body.split("\\r?\\n")) {
@@ -124,10 +145,13 @@ public final class HlsVariantExtractor {
                     int height = resolution.find() ? Integer.parseInt(resolution.group(1)) : 0;
                     Matcher bandwidth = BANDWIDTH.matcher(pendingInfo);
                     long bits = bandwidth.find() ? Long.parseLong(bandwidth.group(1)) : 0L;
+                    Matcher audioGroup = AUDIO_GROUP.matcher(pendingInfo);
+                    String audioUrl = audioGroup.find() ? audioGroups.get(audioGroup.group(1)) : null;
                     String label = height > 0 ? height + "p"
                             : bits > 0 ? String.format(Locale.US, "%.1f Mbps", bits / 1000000.0)
                             : "جودة HLS";
-                    if (!unique.containsKey(variantUrl)) unique.put(variantUrl, new Variant(variantUrl, label, height));
+                    if (!unique.containsKey(variantUrl)) unique.put(variantUrl,
+                            new Variant(variantUrl, label, height, audioUrl));
                 } catch (Exception ignored) {}
                 pendingInfo = null;
                 if (unique.size() >= 16) break;
