@@ -4934,7 +4934,14 @@ private void showManualIpDialog() {
                 Pattern pattern = Pattern.compile("https?://\\S+");
                 Matcher matcher = pattern.matcher(sharedText);
                 if (matcher.find()) {
-                    processSharedLink(matcher.group(0));
+                    String sharedUrl = matcher.group(0).replaceAll("[),.?!;،؛؟\\]}]+$", "");
+                    // YouTube playlist shares must enter the saved-playlist importer,
+                    // not the ordinary single-URL cast path.
+                    if (getYouTubePlaylistId(sharedUrl) != null) {
+                        showCreateYouTubePlaylistDialog(sharedUrl);
+                        return true;
+                    }
+                    processSharedLink(sharedUrl);
                     return true;
                 }
             }
