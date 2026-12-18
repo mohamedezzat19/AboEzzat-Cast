@@ -2815,7 +2815,11 @@ public class MainActivity extends Activity {
             Runnable playItem = () -> {
                 String targetUrl = playlistItem.optString("url", "");
                 if (!targetUrl.isEmpty()) {
-                    castUrlDirectlyToTv(targetUrl);
+                    // Resolve YouTube watch pages on the Cast phone first, just
+                    // like the full-playlist path. Sending the page URL directly
+                    // made Receiver treat a playlist row as an ordinary one-item
+                    // page request instead of a playable managed-queue item.
+                    castNamedPlaylistItemToTv(playlistItem, index + 1);
                 } else {
                     setSelectedMediaUri(uri);
                     castLocalMediaToTv(true);
