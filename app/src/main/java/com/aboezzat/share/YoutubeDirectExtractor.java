@@ -153,8 +153,9 @@ public final class YoutubeDirectExtractor {
                     }
                 } else {
                 List<VideoStream> videoOnly = new ArrayList<>(info.getVideoOnlyStreams());
-                videoOnly.removeIf(stream -> stream == null || !stream.isUrl()
-                        || stream.getContent() == null || !isHttp(stream.getContent()));
+                videoOnly.removeIf(stream -> !isUsableVideoStream(stream)
+                        || !stream.isUrl() || stream.getContent() == null
+                        || !isHttp(stream.getContent()));
 
                 List<AudioStream> audioStreams = new ArrayList<>(info.getAudioStreams());
                 audioStreams.removeIf(stream -> stream == null || !stream.isUrl()
@@ -174,8 +175,9 @@ public final class YoutubeDirectExtractor {
                     // Use the best stable progressive rendition if separate tracks
                     // are not both available.
                     List<VideoStream> combined = new ArrayList<>(info.getVideoStreams());
-                    combined.removeIf(stream -> stream == null || !stream.isUrl()
-                            || stream.getContent() == null || !isHttp(stream.getContent()));
+                    combined.removeIf(stream -> !isUsableVideoStream(stream)
+                            || !stream.isUrl() || stream.getContent() == null
+                            || !isHttp(stream.getContent()));
                     if (!combined.isEmpty()) {
                         VideoStream selected = chooseStableVideo(combined);
                         videoUrl = selected.getContent();
@@ -258,8 +260,8 @@ public final class YoutubeDirectExtractor {
                     }
                 } else {
                     List<VideoStream> videoOnly = new ArrayList<>(info.getVideoOnlyStreams());
-                    videoOnly.removeIf(stream -> stream == null || !stream.isUrl()
-                            || !isHttp(stream.getContent()));
+                    videoOnly.removeIf(stream -> !isUsableVideoStream(stream)
+                            || !stream.isUrl() || !isHttp(stream.getContent()));
                     List<AudioStream> audioStreams = new ArrayList<>(info.getAudioStreams());
                     audioStreams.removeIf(stream -> stream == null || !stream.isUrl()
                             || !isHttp(stream.getContent()));
@@ -272,8 +274,8 @@ public final class YoutubeDirectExtractor {
                         audioUrl = choosePreferredAudio(audioStreams).getContent();
                     } else {
                         candidates = new ArrayList<>(info.getVideoStreams());
-                        candidates.removeIf(stream -> stream == null || !stream.isUrl()
-                                || !isHttp(stream.getContent()));
+                        candidates.removeIf(stream -> !isUsableVideoStream(stream)
+                                || !stream.isUrl() || !isHttp(stream.getContent()));
                     }
 
                     List<VideoStream> selected = chooseDistinctStableQualities(candidates);
@@ -452,6 +454,26 @@ public final class YoutubeDirectExtractor {
         java.util.regex.Matcher matcher = java.util.regex.Pattern
                 .compile("(?i)(\\d+)p").matcher(option.quality == null ? "" : option.quality);
         return matcher.find() ? Integer.parseInt(matcher.group(1)) : 0;
+    }
+
+    // NewPipe can expose separate audio renditions alongside video renditions.
+    // Never allow an audio/webm (or other audio MIME) URL into the video slot:
+    // Receiver then labels it as a video request and Media3 remains IDLE after
+    // receiving audio-only bytes. Unknown MIME is retained for extractor versions
+    // that do not publish a format label; explicit audio MIME is always rejected.
+    private static boolean isUsableVideoStream(VideoStream stream) {
+        if (stream == null || stream.getContent() == null) return false;
+        try {
+            if (stream.getFormat() != null) {
+                String mime = stream.getFormat().getMimeType();
+                if (mime != null && !mime.trim().isEmpty()
+                        && mime.toLowerCase(Locale.ROOT).startsWith("audio/")) {
+                    Log.w(TAG, "Rejecting audio-only rendition from video candidates: " + mime);
+                    return false;
+                }
+            }
+        } catch (Exception ignored) { }
+        return true;
     }
 
     private static VideoStream chooseStableVideo(List<VideoStream> streams) {
