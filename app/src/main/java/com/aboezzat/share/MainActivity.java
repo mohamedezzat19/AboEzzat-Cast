@@ -1967,52 +1967,144 @@ public class MainActivity extends Activity {
         JSONArray result = new JSONArray();
         Set<String> seen = new HashSet<>();
         String continuation = null;
-        for (int page = 0; page < 5 && result.length() < 50; page++) {
-            JSONObject payload = new JSONObject();
-            JSONObject context = new JSONObject();
-            JSONObject clientContext = new JSONObject();
-            clientContext.put("clientName", "WEB");
-            clientContext.put("clientVersion", "2.20261201.00.00");
-            clientContext.put("hl", "ar");
-            clientContext.put("gl", "US");
-            context.put("client", clientContext);
-            payload.put("context", context);
-            if (continuation == null) payload.put("browseId", "VL" + playlistId);
-            else payload.put("continuation", continuation);
+        Exception browseFailure = null;
+        try {
+            for (int page = 0; page < 5 && result.length() < 50; page++) {
+                JSONObject payload = new JSONObject();
+                JSONObject context = new JSONObject();
+                JSONObject clientContext = new JSONObject();
+                clientContext.put("clientName", "WEB");
+                clientContext.put("clientVersion", "2.20261201.00.00");
+                clientContext.put("hl", "ar");
+                clientContext.put("gl", "US");
+                context.put("client", clientContext);
+                payload.put("context", context);
+                if (continuation == null) payload.put("browseId", "VL" + playlistId);
+                else payload.put("continuation", continuation);
 
-            java.net.HttpURLConnection connection = null;
-            JSONObject response;
-            try {
-                connection = (java.net.HttpURLConnection) new java.net.URL(
-                        "https://www.youtube.com/youtubei/v1/browse?prettyPrint=false").openConnection();
-                connection.setRequestMethod("POST");
-                connection.setConnectTimeout(12000);
-                connection.setReadTimeout(15000);
-                connection.setDoOutput(true);
-                connection.setRequestProperty("Content-Type", "application/json");
-                connection.setRequestProperty("Accept", "application/json");
-                connection.setRequestProperty("Origin", "https://www.youtube.com");
-                connection.setRequestProperty("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36");
-                connection.getOutputStream().write(payload.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
-                int status = connection.getResponseCode();
-                if (status != 200) throw new IOException("YouTube HTTP " + status
-                        + "؛ قد تكون القائمة خاصة أو تتطلب تسجيل الدخول.");
-                java.io.InputStream input = connection.getInputStream();
-                java.io.ByteArrayOutputStream output = new java.io.ByteArrayOutputStream();
-                byte[] buffer = new byte[8192]; int count, total = 0;
-                while ((count = input.read(buffer)) != -1) {
-                    total += count;
-                    if (total > 3 * 1024 * 1024) throw new IOException("استجابة قائمة YouTube أكبر من المسموح.");
-                    output.write(buffer, 0, count);
+                java.net.HttpURLConnection connection = null;
+                JSONObject response;
+                try {
+                    connection = (java.net.HttpURLConnection) new java.net.URL(
+                            "https://www.youtube.com/youtubei/v1/browse?prettyPrint=false").openConnection();
+                    connection.setRequestMethod("POST");
+                    connection.setConnectTimeout(12000);
+                    connection.setReadTimeout(15000);
+                    connection.setDoOutput(true);
+                    connection.setRequestProperty("Content-Type", "application/json");
+                    connection.setRequestProperty("Accept", "application/json");
+                    connection.setRequestProperty("Origin", "https://www.youtube.com");
+                    connection.setRequestProperty("Referer", "https://www.youtube.com/playlist?list=" + playlistId);
+                    connection.setRequestProperty("Accept-Language", "ar,en-US;q=0.9,en;q=0.8");
+                    connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
+                    byte[] request = payload.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                    connection.setFixedLengthStreamingMode(request.length);
+                    try (java.io.OutputStream stream = connection.getOutputStream()) {
+                        stream.write(request);
+                    }
+                    int status = connection.getResponseCode();
+                    if (status != 200) throw new IOException("YouTube browse HTTP " + status);
+                    response = new JSONObject(readYouTubeResponse(connection, 3 * 1024 * 1024));
+                } finally {
+                    if (connection != null) connection.disconnect();
                 }
-                input.close();
-                response = new JSONObject(output.toString("UTF-8"));
-            } finally { if (connection != null) connection.disconnect(); }
-            collectYouTubePlaylistVideos(response, result, seen);
-            continuation = findYouTubeContinuation(response);
-            if (continuation == null || continuation.isEmpty()) break;
+                int before = result.length();
+                collectYouTubePlaylistVideos(response, result, seen);
+                continuation = findYouTubeContinuation(response);
+                if (result.length() == before && (continuation == null || continuation.isEmpty())) break;
+                if (continuation == null || continuation.isEmpty()) break;
+            }
+        } catch (Exception error) {
+            browseFailure = error;
+        }
+
+        // The WEB browse endpoint changes frequently. Public playlist pages
+        // expose the same ordered renderers in ytInitialData; use that as a
+        // fallback rather than reporting an empty playlist on API drift.
+        if (result.length() == 0) {
+            try {
+                String page = fetchYouTubePlaylistHtml(playlistId);
+                String initialData = extractYouTubeInitialData(page);
+                if (initialData == null) throw new IOException("لم يعثر YouTube على بيانات القائمة في الصفحة.");
+                collectYouTubePlaylistVideos(new JSONObject(initialData), result, seen);
+            } catch (Exception htmlError) {
+                if (browseFailure != null) {
+                    throw new IOException("تعذر قراءة قائمة YouTube (API: "
+                            + browseFailure.getMessage() + "؛ صفحة القائمة: "
+                            + htmlError.getMessage() + ")", htmlError);
+                }
+                throw htmlError;
+            }
         }
         return result;
+    }
+
+    private String readYouTubeResponse(java.net.HttpURLConnection connection, int maxBytes) throws Exception {
+        java.io.InputStream input = connection.getInputStream();
+        try (java.io.ByteArrayOutputStream output = new java.io.ByteArrayOutputStream()) {
+            byte[] buffer = new byte[8192];
+            int count, total = 0;
+            while ((count = input.read(buffer)) != -1) {
+                total += count;
+                if (total > maxBytes) throw new IOException("استجابة YouTube أكبر من المسموح.");
+                output.write(buffer, 0, count);
+            }
+            return output.toString("UTF-8");
+        } finally {
+            input.close();
+        }
+    }
+
+    private String fetchYouTubePlaylistHtml(String playlistId) throws Exception {
+        java.net.HttpURLConnection connection = null;
+        try {
+            connection = (java.net.HttpURLConnection) new java.net.URL(
+                    "https://www.youtube.com/playlist?list=" + playlistId).openConnection();
+            connection.setRequestMethod("GET");
+            connection.setConnectTimeout(15000);
+            connection.setReadTimeout(20000);
+            connection.setInstanceFollowRedirects(true);
+            connection.setRequestProperty("Accept", "text/html,application/xhtml+xml");
+            connection.setRequestProperty("Accept-Language", "ar,en-US;q=0.9,en;q=0.8");
+            connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
+            int status = connection.getResponseCode();
+            if (status != 200) throw new IOException("صفحة YouTube HTTP " + status);
+            return readYouTubeResponse(connection, 5 * 1024 * 1024);
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
+    }
+
+    private String extractYouTubeInitialData(String html) {
+        if (html == null || html.isEmpty()) return null;
+        String[] markers = {"var ytInitialData = ", "ytInitialData = ", "\"ytInitialData\":"};
+        for (String marker : markers) {
+            int from = 0;
+            while ((from = html.indexOf(marker, from)) >= 0) {
+                int begin = from + marker.length();
+                while (begin < html.length() && Character.isWhitespace(html.charAt(begin))) begin++;
+                if (begin >= html.length() || html.charAt(begin) != '{') {
+                    from = begin;
+                    continue;
+                }
+                int depth = 0;
+                boolean quoted = false, escaped = false;
+                for (int i = begin; i < html.length(); i++) {
+                    char ch = html.charAt(i);
+                    if (quoted) {
+                        if (escaped) escaped = false;
+                        else if (ch == '\\\\') escaped = true;
+                        else if (ch == '"') quoted = false;
+                    } else {
+                        if (ch == '"') quoted = true;
+                        else if (ch == '{') depth++;
+                        else if (ch == '}' && --depth == 0) return html.substring(begin, i + 1);
+                    }
+                }
+                from = begin;
+            }
+        }
+        return null;
     }
 
     private void collectYouTubePlaylistVideos(Object node, JSONArray result, Set<String> seen) throws Exception {
