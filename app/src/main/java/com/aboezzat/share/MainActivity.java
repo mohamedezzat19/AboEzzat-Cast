@@ -2630,7 +2630,7 @@ public class MainActivity extends Activity {
                     }
                 });
             } catch (Exception error) {
-                finishQueueTarget(targets.size(), accepted, finished);
+                finishQueueTarget(targets.size(), accepted, finished, queueItems.length(), showNotification);
             }
         }
     }
