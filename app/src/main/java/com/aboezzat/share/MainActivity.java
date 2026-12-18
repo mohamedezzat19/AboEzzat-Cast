@@ -2597,7 +2597,7 @@ public class MainActivity extends Activity {
                 Request request = new Request.Builder().url(endpoint + "/queue").post(body).build();
                 client.newCall(request).enqueue(new Callback() {
                     @Override public void onFailure(Call call, IOException error) {
-                        finishQueueTarget(targets.size(), accepted, finished);
+                        finishQueueTarget(targets.size(), accepted, finished, queueItems.length());
                     }
                     @Override public void onResponse(Call call, Response response) {
                         try {
@@ -2615,7 +2615,7 @@ public class MainActivity extends Activity {
     }
 
     private void finishQueueTarget(int total, java.util.concurrent.atomic.AtomicInteger accepted,
-                                   java.util.concurrent.atomic.AtomicInteger finished) {
+                                   java.util.concurrent.atomic.AtomicInteger finished, int itemCount) {
         if (finished.incrementAndGet() == total) runOnUiThread(() -> {
             if (accepted.get() > 0) {
                 // A receiver-managed playlist owns next/previous now; do not let an
@@ -2624,8 +2624,8 @@ public class MainActivity extends Activity {
                 isSlideshowRunning = false;
                 slideHandler.removeCallbacks(slideRunnable);
             }
-            Toast.makeText(this, "تم إرسال قائمة التشغيل إلى " + accepted.get()
-                    + " من " + total + " أجهزة", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "تم إرسال " + itemCount + " عنصر من القائمة إلى "
+                    + accepted.get() + " من " + total + " أجهزة", Toast.LENGTH_LONG).show();
         });
     }
 
