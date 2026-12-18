@@ -2251,6 +2251,55 @@ public class MainActivity extends Activity {
                 .setNegativeButton("إلغاء", null).show();
     }
 
+    private void castNamedPlaylistItemToTv(JSONObject playlistItem, int itemNumber) {
+        List<String> targets = getPlaybackReceiverTargets();
+        if (targets.isEmpty()) {
+            Toast.makeText(this, "اختار ريسيفر مربوط بأمان أولاً", Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (!CastKeepAliveService.isLocalServerReady()) {
+            Toast.makeText(this, "خادم بث الملفات لم يصبح جاهزًا بعد؛ انتظر لحظة.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        String phoneIp = getDeviceIpAddress(targets.get(0));
+        if (phoneIp == null || phoneIp.isEmpty() || "0.0.0.0".equals(phoneIp)) {
+            Toast.makeText(this, "تعذر تحديد عنوان الهاتف على شبكة Wi-Fi.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        final String mediaPin;
+        try {
+            mediaPin = CastTlsIdentity.getCertificateFingerprint();
+        } catch (Exception error) {
+            Toast.makeText(this, "تعذر تجهيز شهادة تشفير الوسائط.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (mediaPin == null || !mediaPin.matches("[A-Za-z0-9_-]{43}")) {
+            Toast.makeText(this, "بصمة شهادة الوسائط غير صالحة.", Toast.LENGTH_LONG).show();
+            return;
+        }
+
+        JSONArray singleItem = new JSONArray();
+        singleItem.put(playlistItem);
+        resolveNamedPlaylistItems(singleItem, 0, new JSONArray(), phoneIp, mediaPin,
+                new NamedPlaylistResolveCallback() {
+                    @Override public void onResolved(JSONArray queueItems) {
+                        if (queueItems == null || queueItems.length() != 1) {
+                            Toast.makeText(MainActivity.this,
+                                    "تعذر تجهيز العنصر رقم " + itemNumber + " للتشغيل.",
+                                    Toast.LENGTH_LONG).show();
+                            return;
+                        }
+                        probeReceiversBeforeQueueSend(targets, queueItems);
+                    }
+
+                    @Override public void onError(int ignored, String reason) {
+                        Toast.makeText(MainActivity.this,
+                                "تعذر تجهيز العنصر رقم " + itemNumber + ": " + reason,
+                                Toast.LENGTH_LONG).show();
+                    }
+                });
+    }
+
     private void castNamedPlaylistToTv(String name) {
         List<String> targets = getPlaybackReceiverTargets();
         if (targets.isEmpty()) {
