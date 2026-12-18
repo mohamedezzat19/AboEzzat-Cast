@@ -2019,6 +2019,41 @@ public class MainActivity extends Activity {
         if (node == null || result.length() >= 50) return;
         if (node instanceof JSONObject) {
             JSONObject object = (JSONObject) node;
+            // YouTube's 2026 WEB playlist response migrated from
+            // playlistVideoRenderer.videoId to lockupViewModel.contentId.
+            // Keep support for both response generations.
+            JSONObject lockup = object.optJSONObject("lockupViewModel");
+            if (lockup != null && "LOCKUP_CONTENT_TYPE_VIDEO".equals(
+                    lockup.optString("contentType", ""))) {
+                String videoId = lockup.optString("contentId", "");
+                if (videoId.matches("[A-Za-z0-9_-]{11}") && seen.add(videoId)) {
+                    String title = "";
+                    JSONObject metadata = lockup.optJSONObject("metadata");
+                    JSONObject lockupMetadata = metadata == null ? null
+                            : metadata.optJSONObject("lockupMetadataViewModel");
+                    JSONObject titleModel = lockupMetadata == null ? null
+                            : lockupMetadata.optJSONObject("title");
+                    if (titleModel != null) title = titleModel.optString("content", "");
+                    String thumbnail = "";
+                    JSONObject contentImage = lockup.optJSONObject("contentImage");
+                    JSONObject thumbnailModel = contentImage == null ? null
+                            : contentImage.optJSONObject("thumbnailViewModel");
+                    JSONArray sources = thumbnailModel == null ? null
+                            : thumbnailModel.optJSONArray("sources");
+                    if (sources != null && sources.length() > 0) {
+                        JSONObject last = sources.optJSONObject(sources.length() - 1);
+                        if (last != null) thumbnail = last.optString("url", "");
+                    }
+                    String watchUrl = "https://www.youtube.com/watch?v=" + videoId;
+                    JSONObject item = new JSONObject();
+                    item.put("url", watchUrl);
+                    item.put("sourceUrl", watchUrl);
+                    item.put("name", title.isEmpty() ? "YouTube video" : title);
+                    if (thumbnail.startsWith("https://")) item.put("thumbnail", thumbnail);
+                    item.put("headers", new JSONObject());
+                    result.put(item);
+                }
+            }
             JSONObject renderer = object.optJSONObject("playlistVideoRenderer");
             if (renderer != null) {
                 String videoId = renderer.optString("videoId", "");
