@@ -2310,14 +2310,13 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "خادم بث الملفات لم يصبح جاهزًا بعد؛ انتظر لحظة.", Toast.LENGTH_LONG).show();
             return;
         }
-        JSONObject all = loadNamedPlaylists();
-        JSONArray savedItems = all.optJSONArray(name);
+        JSONArray savedItems = loadNamedPlaylists().optJSONArray(name);
         if (savedItems == null || savedItems.length() == 0) {
             Toast.makeText(this, "القائمة فارغة.", Toast.LENGTH_SHORT).show();
             return;
         }
         if (savedItems.length() > 50) {
-            Toast.makeText(this, "الحد الأقصى للإرسال في المرة الواحدة 50 عنصرًا.", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "الحد الأقصى 50 عنصرًا في القائمة.", Toast.LENGTH_LONG).show();
             return;
         }
         String phoneIp = getDeviceIpAddress(targets.get(0));
@@ -2337,25 +2336,42 @@ public class MainActivity extends Activity {
             return;
         }
 
-        // Resolve every YouTube watch page on the Cast phone before sending the
-        // managed queue. The Receiver must receive playable googlevideo/HLS URLs,
-        // never a YouTube page that it would have to extract again.
-        resolveNamedPlaylistItems(savedItems, 0, new JSONArray(), phoneIp, mediaPin,
+        // Start the first item as soon as it is resolved. Resolve and append the
+        // remainder afterwards, silently, while Receiver plays the first item.
+        JSONArray firstSaved = new JSONArray();
+        firstSaved.put(savedItems.optJSONObject(0));
+        resolveNamedPlaylistItems(firstSaved, 0, new JSONArray(), phoneIp, mediaPin,
                 new NamedPlaylistResolveCallback() {
-                    @Override public void onResolved(JSONArray queueItems) {
-                        if (queueItems == null || queueItems.length() == 0) {
+                    @Override public void onResolved(JSONArray firstQueue) {
+                        if (firstQueue == null || firstQueue.length() == 0) {
                             Toast.makeText(MainActivity.this,
-                                    "القائمة لا تحتوي على ملفات صالحة للتشغيل.", Toast.LENGTH_LONG).show();
+                                    "تعذر تجهيز أول فيديو في القائمة للتشغيل.", Toast.LENGTH_LONG).show();
                             return;
                         }
-                        probeReceiversBeforeQueueSend(targets, queueItems);
-                    }
+                        sendNamedQueueBatch(targets, firstQueue, "replace", false);
+                        if (savedItems.length() <= 1) return;
 
+                        JSONArray remainingSaved = new JSONArray();
+                        for (int i = 1; i < savedItems.length(); i++) {
+                            JSONObject item = savedItems.optJSONObject(i);
+                            if (item != null) remainingSaved.put(item);
+                        }
+                        resolveNamedPlaylistItems(remainingSaved, 0, new JSONArray(), phoneIp, mediaPin,
+                                new NamedPlaylistResolveCallback() {
+                                    @Override public void onResolved(JSONArray remainingQueue) {
+                                        if (remainingQueue != null && remainingQueue.length() > 0) {
+                                            sendNamedQueueBatch(targets, remainingQueue, "append", false);
+                                        }
+                                    }
+                                    @Override public void onError(int itemNumber, String reason) {
+                                        Log.w("AboEzzatCast", "Background playlist preparation stopped at item "
+                                                + (itemNumber + 1) + ": " + reason);
+                                    }
+                                });
+                    }
                     @Override public void onError(int itemNumber, String reason) {
                         Toast.makeText(MainActivity.this,
-                                "تعذر تجهيز فيديو YouTube رقم " + itemNumber + " من "
-                                        + savedItems.length() + ": " + reason
-                                        + "؛ لم يتم إرسال قائمة ناقصة.",
+                                "تعذر تجهيز أول فيديو للتشغيل: " + reason,
                                 Toast.LENGTH_LONG).show();
                     }
                 });
@@ -2576,6 +2592,11 @@ public class MainActivity extends Activity {
     }
 
     private void sendNamedQueueBatch(List<String> targets, JSONArray queueItems, String mode) {
+        sendNamedQueueBatch(targets, queueItems, mode, true);
+    }
+
+    private void sendNamedQueueBatch(List<String> targets, JSONArray queueItems, String mode,
+                                     boolean showNotification) {
         JSONObject payload = new JSONObject();
         try {
             payload.put("mode", mode);
@@ -2597,14 +2618,14 @@ public class MainActivity extends Activity {
                 Request request = new Request.Builder().url(endpoint + "/queue").post(body).build();
                 client.newCall(request).enqueue(new Callback() {
                     @Override public void onFailure(Call call, IOException error) {
-                        finishQueueTarget(targets.size(), accepted, finished, queueItems.length());
+                        finishQueueTarget(targets.size(), accepted, finished, queueItems.length(), showNotification);
                     }
                     @Override public void onResponse(Call call, Response response) {
                         try {
                             if (response.isSuccessful()) accepted.incrementAndGet();
                         } finally {
                             response.close();
-                            finishQueueTarget(targets.size(), accepted, finished);
+                            finishQueueTarget(targets.size(), accepted, finished, queueItems.length(), showNotification);
                         }
                     }
                 });
@@ -2615,7 +2636,8 @@ public class MainActivity extends Activity {
     }
 
     private void finishQueueTarget(int total, java.util.concurrent.atomic.AtomicInteger accepted,
-                                   java.util.concurrent.atomic.AtomicInteger finished, int itemCount) {
+                                   java.util.concurrent.atomic.AtomicInteger finished, int itemCount,
+                                   boolean showNotification) {
         if (finished.incrementAndGet() == total) runOnUiThread(() -> {
             if (accepted.get() > 0) {
                 // A receiver-managed playlist owns next/previous now; do not let an
@@ -2624,8 +2646,10 @@ public class MainActivity extends Activity {
                 isSlideshowRunning = false;
                 slideHandler.removeCallbacks(slideRunnable);
             }
-            Toast.makeText(this, "تم إرسال " + itemCount + " عنصر من القائمة إلى "
-                    + accepted.get() + " من " + total + " أجهزة", Toast.LENGTH_LONG).show();
+            if (showNotification) {
+                Toast.makeText(this, "تم إرسال " + itemCount + " عنصر من القائمة إلى "
+                        + accepted.get() + " من " + total + " أجهزة", Toast.LENGTH_LONG).show();
+            }
         });
     }
 
