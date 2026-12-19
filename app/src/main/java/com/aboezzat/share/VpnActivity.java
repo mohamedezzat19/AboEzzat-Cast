@@ -258,6 +258,7 @@ public class VpnActivity extends Activity {
             saveProfiles();
             // Keep the old file until the migrated profile has been saved successfully.
         } catch (Exception e) {
+            DownloadDiagnostics.recordFailure(this, "ترحيل إعداد VPN قديم", e, "فشل تحويل ملف الإعداد القديم إلى صيغة WireGuard.");
             Toast.makeText(this, "تعذر ترحيل إعداد VPN القديم: " + safeMessage(e), Toast.LENGTH_LONG).show();
         }
     }
@@ -467,6 +468,7 @@ public class VpnActivity extends Activity {
             try (FileInputStream in = new FileInputStream(profileFile(id))) {
                 configText.setText(new String(readAll(in), StandardCharsets.UTF_8));
             } catch (Exception e) {
+                DownloadDiagnostics.recordFailure(this, "قراءة ملف إعداد VPN", e, "فشل تحميل ملف إعداد WireGuard.");
                 showError("تعذر قراءة الإعداد: " + safeMessage(e));
                 return;
             }
@@ -504,6 +506,7 @@ public class VpnActivity extends Activity {
             renderState();
             Toast.makeText(this, "تم حفظ إعداد WireGuard محليًا", Toast.LENGTH_LONG).show();
         } catch (Exception e) {
+            DownloadDiagnostics.recordFailure(this, "حفظ إعداد VPN", e, "فشل التحقق من ملف WireGuard أو حفظه.");
             showError("الإعداد غير صالح أو تعذر حفظه: " + safeMessage(e));
         }
     }
@@ -521,13 +524,19 @@ public class VpnActivity extends Activity {
                 .setMessage("افتح موقع Proton وسجّل الدخول، ثم Downloads ثم WireGuard configuration، واختر الخادم ونزّل ملف .conf. بعد الرجوع استورده هنا. لا تدخل كلمة مرور حساب Proton داخل التطبيق.")
                 .setPositiveButton("فتح Proton", (d, w) -> {
                     try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://account.protonvpn.com/downloads"))); }
-                    catch (Exception e) { showError("تعذر فتح Proton: " + safeMessage(e)); }
+                    catch (Exception e) {
+                        DownloadDiagnostics.recordFailure(this, "فتح صفحة تنزيل Proton VPN", e, "فشل فتح صفحة مزود VPN.");
+                        showError("تعذر فتح Proton: " + safeMessage(e));
+                    }
                 }).setNegativeButton("إلغاء", null).show();
     }
 
     private void openVpnSystemSettings() {
         try { startActivity(new Intent(Settings.ACTION_VPN_SETTINGS)); }
-        catch (Exception e) { showError("تعذر فتح إعدادات VPN: " + safeMessage(e)); }
+        catch (Exception e) {
+            DownloadDiagnostics.recordFailure(this, "فتح إعدادات VPN في أندرويد", e, "فشل فتح إعدادات اتصال VPN للنظام.");
+            showError("تعذر فتح إعدادات VPN: " + safeMessage(e));
+        }
     }
 
     private void toggleVpn() {
@@ -537,7 +546,10 @@ public class VpnActivity extends Activity {
                     backend.setState(tunnel, Tunnel.State.DOWN, null);
                     connected = false;
                     runOnUiThread(() -> { renderState(); Toast.makeText(this, "تم إيقاف VPN", Toast.LENGTH_SHORT).show(); });
-                } catch (Exception e) { showError("تعذر إيقاف VPN: " + safeMessage(e)); }
+                } catch (Exception e) {
+                    DownloadDiagnostics.recordFailure(this, "إيقاف اتصال VPN", e, "فشل إيقاف نفق WireGuard.");
+                    showError("تعذر إيقاف VPN: " + safeMessage(e));
+                }
             });
             return;
         }
@@ -570,6 +582,7 @@ public class VpnActivity extends Activity {
                     Toast.makeText(this, "تم تشغيل نفق WireGuard", Toast.LENGTH_SHORT).show();
                 });
             } catch (Exception e) {
+                DownloadDiagnostics.recordFailure(this, "تشغيل اتصال VPN", e, "فشل إنشاء أو تشغيل نفق WireGuard.");
                 connected = false;
                 showError("فشل الاتصال: " + safeMessage(e));
             }
@@ -603,9 +616,15 @@ public class VpnActivity extends Activity {
                                 saveProfiles();
                                 renderState();
                                 Toast.makeText(this, "تم استيراد الإعداد وحفظه محليًا", Toast.LENGTH_LONG).show();
-                            } catch (Exception e) { showError("تعذر حفظ الإعداد: " + safeMessage(e)); }
+                            } catch (Exception e) {
+                                DownloadDiagnostics.recordFailure(this, "حفظ ملف VPN مستورد", e, "فشل حفظ إعداد WireGuard بعد اختياره.");
+                                showError("تعذر حفظ الإعداد: " + safeMessage(e));
+                            }
                         }).setNegativeButton("إلغاء", null).show();
-            } catch (Exception e) { showError("ملف WireGuard غير صالح أو تعذر قراءته: " + safeMessage(e)); }
+            } catch (Exception e) {
+                DownloadDiagnostics.recordFailure(this, "استيراد ملف WireGuard", e, "فشل قراءة أو تحليل ملف إعداد VPN.");
+                showError("ملف WireGuard غير صالح أو تعذر قراءته: " + safeMessage(e));
+            }
         } else if (requestCode == REQUEST_VPN_PERMISSION) {
             startConnection();
         }
