@@ -227,6 +227,7 @@ final class DownloadDiagnostics {
                     for (int i = 0; i < reports.size(); i++) if (!selected.contains(i)) remaining.add(reports.get(i));
                     saveReports(prefs, remaining);
                     Toast.makeText(activity, "تم حذف " + selected.size() + " تقرير", Toast.LENGTH_SHORT).show();
+                    if (historyDialog[0] != null) historyDialog[0].dismiss();
                     showHistory(activity);
                 })
                 .setNeutralButton("حذف الكل", (d, w) -> new AlertDialog.Builder(activity)
