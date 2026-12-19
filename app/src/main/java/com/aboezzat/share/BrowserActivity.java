@@ -4112,8 +4112,10 @@ public class BrowserActivity extends Activity {
 
             @Override public void onError(String reason) {
                 if (isFinishing() || !pageSnapshot.equals(activePageUrl)) return;
+                DownloadDiagnostics.recordExtraction(BrowserActivity.this, pageSnapshot, reason);
                 Toast.makeText(BrowserActivity.this,
                         "تعذر الاستخراج الاحتياطي: " + reason, Toast.LENGTH_LONG).show();
+                DownloadDiagnostics.showLatest(BrowserActivity.this);
             }
         });
     }
