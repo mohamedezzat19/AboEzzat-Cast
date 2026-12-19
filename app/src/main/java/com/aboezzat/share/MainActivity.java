@@ -2332,6 +2332,7 @@ prefs = getSharedPreferences("AboEzzatSharePrefs", MODE_PRIVATE | MODE_MULTI_PRO
         try {
             mediaPin = CastTlsIdentity.getCertificateFingerprint();
         } catch (Exception error) {
+            DownloadDiagnostics.recordFailure(this, "تجهيز شهادة TLS لتشغيل قائمة التشغيل", error, "فشل الحصول على بصمة شهادة الوسائط.");
             Toast.makeText(this, "تعذر تجهيز شهادة تشفير الوسائط.", Toast.LENGTH_LONG).show();
             return;
         }
@@ -3784,13 +3785,16 @@ private void showManualIpDialog() {
                                 validSecret = decodedSecret.length == 32;
                             }
                         }
-                    } catch (Exception ignored) { }
+                    } catch (Exception parseError) {
+                        DownloadDiagnostics.recordFailure(MainActivity.this, "تحليل رد ربط الريسيفر", parseError, "استجابة الربط غير صالحة أو تعذر فك بياناتها.");
+                    }
                     final String pairedSecret = secret;
                     final boolean validPairingResponse = paired && validSecret;
                     runOnUiThread(() -> {
                         if (successful && validPairingResponse) {
                             String protectedSecret = encryptReceiverSecret(pairedSecret);
                             if (protectedSecret.isEmpty()) {
+                                DownloadDiagnostics.recordFailure(MainActivity.this, "حفظ مفتاح ربط الريسيفر", "فشل تشفير مفتاح الربط قبل حفظه محليًا.");
                                 Toast.makeText(MainActivity.this,
                                         "تعذر حفظ مفتاح الربط على الجهاز.",
                                         Toast.LENGTH_LONG).show();
@@ -3804,6 +3808,7 @@ private void showManualIpDialog() {
                                     .putString("tv_ip", savedAddress)
                                     .commit();
                             if (!saved) {
+                                DownloadDiagnostics.recordFailure(MainActivity.this, "حفظ بيانات ربط الريسيفر", "فشل SharedPreferences.commit في حفظ بيانات الجهاز المقترن.");
                                 Toast.makeText(MainActivity.this,
                                         "تعذر حفظ بيانات الربط. أعد المحاولة.",
                                         Toast.LENGTH_LONG).show();
@@ -3824,6 +3829,7 @@ private void showManualIpDialog() {
                                     "✅ تم الربط بالريسيفر والتحقق من بصمته بنجاح.",
                                     Toast.LENGTH_LONG).show();
                         } else {
+                            DownloadDiagnostics.recordFailure(MainActivity.this, "مصادقة وربط الريسيفر", "الريسيفر رفض رمز الربط أو أعاد استجابة غير مكتملة؛ HTTP=" + response.code());
                             Toast.makeText(MainActivity.this,
                                     "فشل الربط: الكود غير صحيح أو انتهت صلاحيته. اعرض QR أو كودًا جديدًا من الريسيفر.",
                                     Toast.LENGTH_LONG).show();
@@ -3855,6 +3861,7 @@ private void showManualIpDialog() {
             String storedPin = prefs.getString(PREF_RECEIVER_TLS_PIN + pairedHost, "");
             existingPin = isValidReceiverFingerprint(storedPin) ? storedPin : "";
         } catch (Exception invalidAddress) {
+            DownloadDiagnostics.recordFailure(this, "التحقق من عنوان الريسيفر للربط اليدوي", invalidAddress, "عنوان أو منفذ الريسيفر غير صالح.");
             Toast.makeText(this, "عنوان الريسيفر غير صالح", Toast.LENGTH_LONG).show();
             return;
         }
@@ -4688,6 +4695,7 @@ private void showManualIpDialog() {
                             showInternalShareInbox();
                         }
                     } catch (Exception error) {
+                        DownloadDiagnostics.recordFailure(this, "فتح أو مشاركة أو حذف ملف مستلم", error, "فشل تنفيذ الإجراء على الملف " + (file == null ? "" : file.getName()));
                         Toast.makeText(this, "تعذر فتح أو مشاركة الملف: " + error.getMessage(),
                                 Toast.LENGTH_LONG).show();
                     }
@@ -5028,6 +5036,7 @@ private void showManualIpDialog() {
                 startActivity(shareIntent);
                 if (clipboardShortcutLaunch) finish();
             } catch (Exception e) {
+                DownloadDiagnostics.recordFailure(this, "قراءة رابط المشاركة من الحافظة", e, "فشل تحويل محتوى الحافظة إلى رابط قابل للمشاركة.");
                 Toast.makeText(this, "تعذر قراءة الرابط من الحافظة", Toast.LENGTH_SHORT).show();
                 if (clipboardShortcutLaunch) finish();
             }
@@ -5463,15 +5472,20 @@ private void showManualIpDialog() {
                     .get().build();
             pinnedClient.newCall(request).enqueue(new Callback() {
                 @Override public void onFailure(Call call, IOException error) {
+                    DownloadDiagnostics.recordFailure(MainActivity.this, "إرسال رابط إلى الريسيفر", error, "فشل الاتصال بالريسيفر " + tvIp);
                     finishUrlTarget(total, accepted, finished, finishWhenDone);
                 }
                 @Override public void onResponse(Call call, Response response) {
-                    try { if (response.isSuccessful()) accepted.incrementAndGet(); }
-                    finally { response.close(); }
+                    try {
+                        if (response.isSuccessful()) accepted.incrementAndGet();
+                        else DownloadDiagnostics.recordFailure(MainActivity.this, "استجابة إرسال رابط إلى الريسيفر",
+                                "الريسيفر " + tvIp + " رفض الرابط؛ HTTP=" + response.code());
+                    } finally { response.close(); }
                     finishUrlTarget(total, accepted, finished, finishWhenDone);
                 }
             });
         } catch (Exception error) {
+            DownloadDiagnostics.recordFailure(this, "تجهيز إرسال رابط إلى الريسيفر", error, "فشل إنشاء طلب الإرسال إلى " + tvIp);
             finishUrlTarget(total, accepted, finished, finishWhenDone);
         }
     }
