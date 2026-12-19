@@ -212,7 +212,7 @@ final class BrowserFileDownloader {
         try {
             record.put("id", id); record.put("title", safeTitle); record.put("file", fileName);
             record.put("type", "audio"); record.put("mime", "audio/mpeg");
-            record.put("url", source); record.put("source_url", pageReferer); record.put("referer", pageReferer); record.put("status", "downloading");
+            record.put("url", source); record.put("source_url", referer == null ? source : referer); record.put("referer", referer == null ? "" : referer); record.put("status", "downloading");
             record.put("bytes", 0L); record.put("total", -1L); record.put("progress", -1);
             record.put("created", System.currentTimeMillis()); record.put("operation", "mp3");
             saveItem(activity, record);
