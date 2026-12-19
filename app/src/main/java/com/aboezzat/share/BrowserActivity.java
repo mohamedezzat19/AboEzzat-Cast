@@ -4871,6 +4871,14 @@ public class BrowserActivity extends Activity {
                     shouldReport = castAfterExtraction || pageUrl.equals(youtubeCastPendingFor);
                     if (pageUrl.equals(youtubeCastPendingFor)) youtubeCastPendingFor = "";
                 }
+
+                // Persist every current-page YouTube extraction failure, including automatic
+                // playlist/item preparation failures. Previously only the visible cast-error
+                // path showed a toast, so failures could disappear from the main diagnostics.
+                DownloadDiagnostics.recordExtraction(BrowserActivity.this, pageUrl,
+                        reason == null || reason.trim().isEmpty()
+                                ? "سبب غير محدد أثناء تجهيز رابط YouTube" : reason);
+
                 if (!shouldReport) return;
 
                 // Do not send potentially stale/mismatched captured googlevideo tracks.
