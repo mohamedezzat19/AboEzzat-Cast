@@ -66,12 +66,12 @@ final class DownloadDiagnostics {
         StringBuilder reason = new StringBuilder();
         if (details != null && !details.trim().isEmpty()) reason.append(details.trim());
         if (error != null) {
-            if (reason.length() > 0) reason.append("\\n");
+            if (reason.length() > 0) reason.append("\n");
             reason.append(error.getClass().getName()).append(": ")
                     .append(error.getMessage() == null ? "(no message)" : error.getMessage());
             java.io.StringWriter trace = new java.io.StringWriter();
             error.printStackTrace(new java.io.PrintWriter(trace));
-            reason.append("\\nStack trace:\\n").append(trace.toString());
+            reason.append("\nStack trace:\n").append(trace.toString());
         }
         record(context, null, phase == null ? "خطأ عام داخل التطبيق" : phase,
                 reason.length() == 0 ? "فشل غير محدد" : reason.toString());
