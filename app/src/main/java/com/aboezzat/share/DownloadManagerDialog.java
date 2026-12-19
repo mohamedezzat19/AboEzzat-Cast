@@ -175,6 +175,17 @@ final class DownloadManagerDialog {
         root.addView(clearCompleted, clearParams);
         clearCompleted.setOnClickListener(v -> clearCompleted());
 
+        Button latestDiagnostic = new Button(activity);
+        latestDiagnostic.setText("آخر تقرير فشل التنزيل");
+        latestDiagnostic.setAllCaps(false);
+        latestDiagnostic.setTextColor(Color.WHITE);
+        latestDiagnostic.setTextSize(13);
+        latestDiagnostic.setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.rgb(35, 91, 132)));
+        LinearLayout.LayoutParams diagnosticParams = params(-1, dp(44));
+        diagnosticParams.topMargin = dp(6);
+        root.addView(latestDiagnostic, diagnosticParams);
+        latestDiagnostic.setOnClickListener(v -> DownloadDiagnostics.showLatest(activity));
+
         dialog = new AlertDialog.Builder(activity, R.style.ModernDialogTheme).setView(root)
                 .setNegativeButton("إغلاق", null).create();
         dialog.setOnDismissListener(d -> HANDLER.removeCallbacks(refreshTask));
