@@ -727,6 +727,7 @@ prefs = getSharedPreferences("AboEzzatSharePrefs", MODE_PRIVATE | MODE_MULTI_PRO
             out.write(json.toString(2).getBytes(java.nio.charset.StandardCharsets.UTF_8));
             Toast.makeText(this, "تم تصدير إعدادات وبيانات الستارة", Toast.LENGTH_SHORT).show();
         } catch (Exception e) {
+            DownloadDiagnostics.recordFailure(this, "تصدير إعدادات وبيانات التطبيق", e, "فشل إنشاء ملف النسخة الاحتياطية.");
             Toast.makeText(this, "فشل التصدير: " + e.getMessage(), Toast.LENGTH_LONG).show();
         }
     }
@@ -796,6 +797,7 @@ prefs = getSharedPreferences("AboEzzatSharePrefs", MODE_PRIVATE | MODE_MULTI_PRO
             applyDarkMode(findViewById(R.id.drawer_layout), prefs.getBoolean("dark_mode", true));
             Toast.makeText(this, "تمت استعادة إعدادات الستارة والمفضلة والسجل", Toast.LENGTH_LONG).show();
         } catch (Exception e) {
+            DownloadDiagnostics.recordFailure(this, "استعادة إعدادات وبيانات التطبيق", e, "فشل استيراد ملف النسخة الاحتياطية.");
             Toast.makeText(this, "فشل الاستعادة: " + e.getMessage(), Toast.LENGTH_LONG).show();
         }
     }
@@ -1795,11 +1797,13 @@ prefs = getSharedPreferences("AboEzzatSharePrefs", MODE_PRIVATE | MODE_MULTI_PRO
                     .header("Accept", "audio/x-mpegurl, application/x-mpegurl, text/plain, */*")
                     .build();
         } catch (Exception error) {
+            DownloadDiagnostics.recordFailure(this, "التحقق من رابط قائمة M3U", error, "تعذر إنشاء طلب تحميل القائمة.");
             Toast.makeText(this, "رابط القائمة غير صالح.", Toast.LENGTH_LONG).show();
             return;
         }
         client.newCall(request).enqueue(new Callback() {
             @Override public void onFailure(Call call, IOException error) {
+                DownloadDiagnostics.recordFailure(MainActivity.this, "تحميل قائمة M3U من الشبكة", error, "فشل طلب HTTP لقائمة التشغيل.");
                 runOnUiThread(() -> Toast.makeText(MainActivity.this,
                         "تعذر تحميل قائمة M3U: " + error.getMessage(), Toast.LENGTH_LONG).show());
             }
@@ -1862,6 +1866,7 @@ prefs = getSharedPreferences("AboEzzatSharePrefs", MODE_PRIVATE | MODE_MULTI_PRO
                         showNamedPlaylistDialog(name);
                     });
                 } catch (Exception error) {
+                    DownloadDiagnostics.recordFailure(MainActivity.this, "تحليل واستيراد قائمة M3U", error, "فشل تحليل محتوى القائمة أو حفظ عناصرها.");
                     runOnUiThread(() -> Toast.makeText(MainActivity.this,
                             "تعذر استيراد القائمة: " + error.getMessage(), Toast.LENGTH_LONG).show());
                 }
@@ -1953,6 +1958,7 @@ prefs = getSharedPreferences("AboEzzatSharePrefs", MODE_PRIVATE | MODE_MULTI_PRO
                     showNamedPlaylistDialog(targetName);
                 });
             } catch (Exception error) {
+                DownloadDiagnostics.recordFailure(MainActivity.this, "استيراد قائمة YouTube", error, "فشل جلب أو تحليل عناصر قائمة YouTube.");
                 runOnUiThread(() -> Toast.makeText(MainActivity.this,
                         "تعذر استيراد قائمة YouTube: " + error.getMessage(), Toast.LENGTH_LONG).show());
             }
@@ -2241,6 +2247,7 @@ prefs = getSharedPreferences("AboEzzatSharePrefs", MODE_PRIVATE | MODE_MULTI_PRO
                         saveNamedPlaylists(all);
                         showNamedPlaylistDialog(name);
                     } catch (Exception error) {
+                        DownloadDiagnostics.recordFailure(this, "حفظ رابط داخل قائمة التشغيل", error, "فشل حفظ الرابط أو تحديث بيانات القائمة.");
                         Toast.makeText(this, "تعذر حفظ الرابط.", Toast.LENGTH_LONG).show();
                     }
                 })
@@ -2266,6 +2273,7 @@ prefs = getSharedPreferences("AboEzzatSharePrefs", MODE_PRIVATE | MODE_MULTI_PRO
         try {
             mediaPin = CastTlsIdentity.getCertificateFingerprint();
         } catch (Exception error) {
+            DownloadDiagnostics.recordFailure(this, "تجهيز شهادة TLS للوسائط", error, "تعذر إنشاء بصمة شهادة اتصال الوسائط.");
             Toast.makeText(this, "تعذر تجهيز شهادة تشفير الوسائط.", Toast.LENGTH_LONG).show();
             return;
         }
@@ -2598,6 +2606,7 @@ prefs = getSharedPreferences("AboEzzatSharePrefs", MODE_PRIVATE | MODE_MULTI_PRO
             payload.put("mode", mode);
             payload.put("items", queueItems);
         } catch (Exception error) {
+            DownloadDiagnostics.recordFailure(this, "تجهيز بيانات قائمة التشغيل للإرسال", error, "فشل بناء JSON الخاص بقائمة التشغيل.");
             Toast.makeText(this, "تعذر تجهيز بيانات قائمة التشغيل.", Toast.LENGTH_LONG).show();
             return;
         }
@@ -3511,6 +3520,7 @@ private void showManualIpDialog() {
             scanner.setCaptureActivity(ReceiverQrCaptureActivity.class);
             scanner.initiateScan();
         } catch (Exception error) {
+            DownloadDiagnostics.recordFailure(this, "فتح ماسح QR للريسيفر", error, "فشل تشغيل واجهة مسح رمز الربط.");
             Toast.makeText(this, "تعذر فتح ماسح QR. استخدم الربط اليدوي.", Toast.LENGTH_LONG).show();
         }
     }
@@ -3523,6 +3533,7 @@ private void showManualIpDialog() {
             picker.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             startActivityForResult(picker, PICK_RECEIVER_QR_IMAGE_REQUEST);
         } catch (Exception error) {
+            DownloadDiagnostics.recordFailure(this, "فتح معرض الصور لاختيار QR", error, "فشل فتح منتقي الصور.");
             Toast.makeText(this, "تعذر فتح معرض الصور.", Toast.LENGTH_LONG).show();
         }
     }
@@ -3694,6 +3705,7 @@ private void showManualIpDialog() {
                                             ? suggestedName : nameInput.getText().toString().trim()))
                     .setNegativeButton("إلغاء", null).show();
         } catch (Exception invalidQr) {
+            DownloadDiagnostics.recordFailure(this, "قراءة رمز QR للريسيفر", invalidQr, "تم رفض QR لأنه غير صالح أو لا يحتوي بيانات ربط مدعومة.");
             android.util.Log.w("AboEzzatCast", "Rejected receiver pairing QR", invalidQr);
             Toast.makeText(this, "QR غير صالح أو لا يحتوي بيانات ريسيفر مدعومة.", Toast.LENGTH_LONG).show();
         }
@@ -3815,6 +3827,7 @@ private void showManualIpDialog() {
                 }
             });
         } catch (Exception error) {
+            DownloadDiagnostics.recordFailure(this, "إعداد اتصال TLS المثبت بالبصمة", error, "فشل إنشاء عميل اتصال آمن بالريسيفر.");
             Toast.makeText(this, "تعذر إعداد اتصال TLS المثبت بالبصمة", Toast.LENGTH_LONG).show();
         }
     }
@@ -4361,6 +4374,7 @@ private void showManualIpDialog() {
                     | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
             startActivityForResult(picker, PICK_INTERNAL_SHARE_REQUEST);
         } catch (Exception error) {
+            DownloadDiagnostics.recordFailure(this, "فتح منتقي الملفات للإرسال", error, "فشل تشغيل منتقي الملفات.");
             selectShareTargetAfterPicker = false;
             Toast.makeText(this, "تعذر فتح اختيار الملفات.", Toast.LENGTH_LONG).show();
         }
@@ -4476,6 +4490,7 @@ private void showManualIpDialog() {
             picker.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
             startActivityForResult(picker, PICK_INTERNAL_SHARE_REQUEST);
         } catch (Exception error) {
+            DownloadDiagnostics.recordFailure(this, "اختيار ملف للإرسال الداخلي", error, "فشل فتح منتقي الملفات للإرسال إلى الريسيفر.");
             pendingInternalShareReceiver = "";
             Toast.makeText(this, "تعذر فتح اختيار الملفات.", Toast.LENGTH_LONG).show();
         }
@@ -4599,6 +4614,7 @@ private void showManualIpDialog() {
                 runOnUiThread(() -> Toast.makeText(MainActivity.this,
                         "تم إرسال الملف والتحقق من سلامته على الريسيفر.", Toast.LENGTH_LONG).show());
             } catch (Exception error) {
+                DownloadDiagnostics.recordFailure(MainActivity.this, "نقل ملف إلى الريسيفر", error, "فشل رفع الملف عبر اتصال الشبكة.");
                 Log.e("AboEzzatCast", "Internal file transfer failed", error);
                 String message = error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage();
                 runOnUiThread(() -> Toast.makeText(MainActivity.this,
@@ -6089,6 +6105,7 @@ private void showManualIpDialog() {
             setSelectedMediaUri(slideshowQueue.get(0));
             probeReceiversBeforeQueueSend(targets, queueItems);
         } catch (Exception error) {
+            DownloadDiagnostics.recordFailure(this, "تجهيز مجموعة الصور للبث", error, "فشل إنشاء عناصر مجموعة الصور أو بيانات الإرسال.");
             Toast.makeText(this, "تعذر تجهيز مجموعة الصور: " + error.getClass().getSimpleName(),
                     Toast.LENGTH_LONG).show();
         }
