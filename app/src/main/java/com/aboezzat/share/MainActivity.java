@@ -2430,6 +2430,7 @@ prefs = getSharedPreferences("AboEzzatSharePrefs", MODE_PRIVATE | MODE_MULTI_PRO
                             ? new JSONObject() : saved.optJSONObject("headers"));
                     resolved[i] = entry;
                 } catch (Exception error) {
+                    DownloadDiagnostics.recordFailure(this, "تجهيز رابط عنصر قائمة التشغيل", error, "فشل تحويل رابط الإنترنت إلى عنصر قابل للإرسال؛ العنصر " + (i + 1));
                     callback.onError(i + 1, "تعذر تجهيز رابط الإنترنت");
                     return;
                 }
@@ -2453,6 +2454,7 @@ prefs = getSharedPreferences("AboEzzatSharePrefs", MODE_PRIVATE | MODE_MULTI_PRO
                 entry.put("headers", new JSONObject());
                 resolved[i] = entry;
             } catch (Exception error) {
+                DownloadDiagnostics.recordFailure(this, "تجهيز ملف محلي من قائمة التشغيل", error, "فشل تسجيل الملف المحلي كرابط بث آمن؛ العنصر " + (i + 1));
                 callback.onError(i + 1, "تعذر تجهيز ملف محلي من القائمة");
                 return;
             }
@@ -2508,12 +2510,15 @@ prefs = getSharedPreferences("AboEzzatSharePrefs", MODE_PRIVATE | MODE_MULTI_PRO
                             pump[0].run();
                         } catch (Exception error) {
                             failed[0] = true;
+                            DownloadDiagnostics.recordFailure(MainActivity.this, "تحويل نتيجة استخراج YouTube لقائمة التشغيل", error, "فشل تجهيز بيانات الفيديو المستخرج؛ العنصر " + (itemIndex + 1) + "؛ المصدر=" + remoteUrl);
                             callback.onError(itemIndex + 1, "تعذر تجهيز بيانات الفيديو المستخرج");
                         }
                     }
                     @Override public void onError(String reason) {
                         if (failed[0]) return;
                         failed[0] = true;
+                        DownloadDiagnostics.recordFailure(MainActivity.this, "استخراج فيديو YouTube داخل قائمة التشغيل",
+                                "العنصر " + (itemIndex + 1) + "؛ المصدر=" + remoteUrl + "؛ السبب=" + (reason == null ? "غير محدد" : reason));
                         callback.onError(itemIndex + 1, reason == null || reason.trim().isEmpty()
                                 ? "فشل استخراج رابط الفيديو المباشر" : reason);
                     }
