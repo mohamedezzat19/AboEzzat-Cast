@@ -86,6 +86,10 @@ final class DownloadDiagnostics {
                 reason.length() == 0 ? "فشل غير محدد" : reason.toString());
     }
 
+    static void recordFailure(Context context, String phase, String details) {
+        recordFailure(context, phase, null, details);
+    }
+
     static void recordFailure(Context context, String phase, Throwable error) {
         recordFailure(context, phase, error, "");
     }
