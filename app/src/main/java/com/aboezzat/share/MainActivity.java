@@ -207,13 +207,7 @@ public class MainActivity extends Activity {
 
         // Start the app-wide foreground session while the user is opening the app.
         CastKeepAliveService.start(this);
-        if (android.os.Build.VERSION.SDK_INT >= 33
-                && checkSelfPermission("android.permission.POST_NOTIFICATIONS")
-                != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 8403);
-        }
-
-        prefs = getSharedPreferences("AboEzzatSharePrefs", MODE_PRIVATE | MODE_MULTI_PROCESS);
+prefs = getSharedPreferences("AboEzzatSharePrefs", MODE_PRIVATE | MODE_MULTI_PROCESS);
         restoreMediaQueues();
 
         // The shortcut uses a separate translucent task: process the copied link
@@ -493,7 +487,7 @@ public class MainActivity extends Activity {
             closeDrawer();
             new AlertDialog.Builder(MainActivity.this, R.style.ModernDialogTheme)
                     .setTitle("إعدادات أبو عزت كاست")
-                    .setItems(new String[]{"التحقق من التحديثات", "إعداد عنوان IP الشاشة", "تفعيل الاختصار العائم عند نسخ رابط", "تشخيص مشكلة الفقاعة", "إعدادات أندرويد وأذونات التطبيق", "إعداد VPN داخل التطبيق", "استهلاك البيانات"}, (dialog, which) -> {
+                    .setItems(new String[]{"التحقق من التحديثات", "إعداد عنوان IP الشاشة", "تفعيل الاختصار العائم عند نسخ رابط", "تشخيص آخر خطأ (شامل)", "تشخيص مشكلة الفقاعة", "إعدادات أندرويد وأذونات التطبيق", "إعداد VPN داخل التطبيق", "استهلاك البيانات"}, (dialog, which) -> {
                         if (which == 0) {
                             new AppUpdater(MainActivity.this).checkForUpdate(true);
                         } else if (which == 1) {
@@ -501,12 +495,14 @@ public class MainActivity extends Activity {
                         } else if (which == 2) {
                             openClipboardShortcutSetup();
                         } else if (which == 3) {
-                            showClipboardShortcutDiagnostics();
+                            DownloadDiagnostics.showLatest(MainActivity.this);
                         } else if (which == 4) {
-                            openAppPermissionSettings();
+                            showClipboardShortcutDiagnostics();
                         } else if (which == 5) {
-                            startActivity(new Intent(MainActivity.this, VpnActivity.class));
+                            openAppPermissionSettings();
                         } else if (which == 6) {
+                            startActivity(new Intent(MainActivity.this, VpnActivity.class));
+                        } else if (which == 7) {
                             showDataUsageDialog();
                         }
                     })
@@ -3901,7 +3897,6 @@ private void showManualIpDialog() {
             etHomeSearch.clearFocus();
             hideHomeSearchKeyboard();
         }
-        remindIfAccessibilityDisabled();
     }
 
     private boolean isAccessibilityMasterSwitchEnabled() {
