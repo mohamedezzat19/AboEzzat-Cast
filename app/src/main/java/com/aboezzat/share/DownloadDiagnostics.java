@@ -60,6 +60,27 @@ final class DownloadDiagnostics {
         } catch (Exception ignored) {}
     }
 
+
+    // One shared entry point for failures from every app subsystem, not only downloads.
+    static void recordFailure(Context context, String phase, Throwable error, String details) {
+        StringBuilder reason = new StringBuilder();
+        if (details != null && !details.trim().isEmpty()) reason.append(details.trim());
+        if (error != null) {
+            if (reason.length() > 0) reason.append("\\n");
+            reason.append(error.getClass().getName()).append(": ")
+                    .append(error.getMessage() == null ? "(no message)" : error.getMessage());
+            java.io.StringWriter trace = new java.io.StringWriter();
+            error.printStackTrace(new java.io.PrintWriter(trace));
+            reason.append("\\nStack trace:\\n").append(trace.toString());
+        }
+        record(context, null, phase == null ? "خطأ عام داخل التطبيق" : phase,
+                reason.length() == 0 ? "فشل غير محدد" : reason.toString());
+    }
+
+    static void recordFailure(Context context, String phase, Throwable error) {
+        recordFailure(context, phase, error, "");
+    }
+
     static void recordExtraction(Context context, String pageUrl, String reason) {
         JSONObject item = new JSONObject();
         try { item.put("source_url", pageUrl); item.put("url", ""); item.put("type", "video"); item.put("operation", "page-extraction"); }
@@ -78,7 +99,7 @@ final class DownloadDiagnostics {
         }
         new AlertDialog.Builder(activity)
                 .setTitle("آخر تقرير فشل شامل")
-                .setMessage("هذا آخر خطأ مسجل من أي جزء في Cast، مع تفاصيل السبب والمرحلة والجهاز والشبكة. يمكنك نسخه أو مشاركته.")
+                .setMessage("آخر فشل محفوظ من التطبيق بالكامل، بما في ذلك الأعطال غير المتوقعة والأخطاء المسجلة من الوحدات المختلفة، مع المرحلة والتفاصيل والجهاز والشبكة.")
                 .setPositiveButton("نسخ التقرير", (d, w) -> copy(activity, report))
                 .setNeutralButton("مشاركة التقرير", (d, w) -> share(activity, report))
                 .setNegativeButton("إغلاق", null).show();
