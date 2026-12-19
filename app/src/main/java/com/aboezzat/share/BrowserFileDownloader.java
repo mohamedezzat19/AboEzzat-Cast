@@ -94,6 +94,8 @@ final class BrowserFileDownloader {
             item.put("type", type);
             item.put("mime", mime);
             item.put("url", target);
+            item.put("source_url", referer == null || referer.isEmpty() ? target : referer);
+            item.put("referer", referer == null ? "" : referer);
             if (posterUrl != null && (posterUrl.startsWith("http://") || posterUrl.startsWith("https://"))) item.put("poster", posterUrl);
             item.put("status", "downloading");
             item.put("bytes", 0L);
@@ -210,7 +212,7 @@ final class BrowserFileDownloader {
         try {
             record.put("id", id); record.put("title", safeTitle); record.put("file", fileName);
             record.put("type", "audio"); record.put("mime", "audio/mpeg");
-            record.put("url", source); record.put("status", "downloading");
+            record.put("url", source); record.put("source_url", pageReferer); record.put("referer", pageReferer); record.put("status", "downloading");
             record.put("bytes", 0L); record.put("total", -1L); record.put("progress", -1);
             record.put("created", System.currentTimeMillis()); record.put("operation", "mp3");
             saveItem(activity, record);
@@ -607,6 +609,11 @@ final class BrowserFileDownloader {
             item.put("error", error);
             item.put("progress", 0);
             saveItem(context, item);
+            String operation = item.optString("operation", "direct-download");
+            String phase = "mp3".equals(operation) ? "استخراج وتحويل الصوت إلى MP3"
+                    : "mux".equals(operation) ? "تنزيل ودمج مسارات الفيديو والصوت"
+                    : "تنزيل الوسائط من المتصفح";
+            DownloadDiagnostics.record(context, item, phase, error);
         } catch (Exception ignored) {}
     }
 
