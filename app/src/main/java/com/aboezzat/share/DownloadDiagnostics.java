@@ -64,7 +64,7 @@ final class DownloadDiagnostics {
             try { old = new JSONArray(prefs.getString(HISTORY, "[]")); } catch (Exception e) { old = new JSONArray(); }
             JSONArray next = new JSONArray();
             next.put(text);
-            for (int i = 0; i < old.length() && i < 9; i++) next.put(old.optString(i));
+            for (int i = 0; i < old.length() && i < 49; i++) next.put(old.optString(i));
             prefs.edit().putString(HISTORY, next.toString()).apply();
         } catch (Exception ignored) {}
     }
@@ -129,6 +129,7 @@ final class DownloadDiagnostics {
             if (!value.isEmpty()) reports.add(value);
         }
         final Set<Integer> selected = new HashSet<>();
+        final AlertDialog[] historyDialog = new AlertDialog[1];
         LinearLayout panel = new LinearLayout(activity);
         panel.setOrientation(LinearLayout.VERTICAL);
         int pad = (int) (16 * activity.getResources().getDisplayMetrics().density);
@@ -182,6 +183,7 @@ final class DownloadDiagnostics {
                         remaining.remove(index);
                         saveReports(prefs, remaining);
                         Toast.makeText(activity, "تم حذف التقرير", Toast.LENGTH_SHORT).show();
+                        if (historyDialog[0] != null) historyDialog[0].dismiss();
                         showHistory(activity);
                     }).setNegativeButton("إلغاء", null).show());
             row.addView(check);
@@ -235,6 +237,7 @@ final class DownloadDiagnostics {
                             Toast.makeText(activity, "تم حذف جميع التقارير", Toast.LENGTH_SHORT).show();
                         }).setNegativeButton("إلغاء", null).show())
                 .setNegativeButton("إغلاق", null).create();
+        historyDialog[0] = dialog;
         dialog.show();
     }
 
