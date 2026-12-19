@@ -261,6 +261,7 @@ public class ShareActivity extends Activity {
         try {
             startActivity(forward);
         } catch (Exception error) {
+            DownloadDiagnostics.recordFailure(this, "فتح ملف وارد من قائمة المشاركة", error, "تعذر تمرير الملف إلى واجهة Cast.");
             Toast.makeText(this, "تعذر فتح الملف في AboEzzat Cast", Toast.LENGTH_LONG).show();
         }
         finish();
@@ -311,7 +312,10 @@ public class ShareActivity extends Activity {
             importIntent.putExtra("import_youtube_playlist_url", url);
             importIntent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
             try { startActivity(importIntent); }
-            catch (Exception error) { Toast.makeText(this, "تعذر فتح استيراد قائمة YouTube", Toast.LENGTH_LONG).show(); }
+            catch (Exception error) {
+                DownloadDiagnostics.recordFailure(this, "فتح استيراد قائمة YouTube من المشاركة", error, "فشل فتح شاشة استيراد القائمة.");
+                Toast.makeText(this, "تعذر فتح استيراد قائمة YouTube", Toast.LENGTH_LONG).show();
+            }
             finish();
             return;
         }
@@ -322,6 +326,7 @@ public class ShareActivity extends Activity {
             try {
                 startActivity(importIntent);
             } catch (Exception error) {
+                DownloadDiagnostics.recordFailure(this, "فتح استيراد قائمة تشغيل من المشاركة", error, "فشل تمرير رابط القائمة إلى MainActivity.");
                 Toast.makeText(this, "تعذر فتح استيراد قائمة التشغيل", Toast.LENGTH_LONG).show();
             }
             finish();
@@ -351,6 +356,7 @@ public class ShareActivity extends Activity {
                 startActivity(hiddenBrowser);
                 overridePendingTransition(0, 0);
             } catch (Exception error) {
+                DownloadDiagnostics.recordFailure(this, "تشغيل الالتقاط المخفي للرابط المشترك", error, "فشل فتح HiddenBrowserActivity.");
                 Toast.makeText(this, "تعذر تشغيل الالتقاط المخفي", Toast.LENGTH_LONG).show();
             }
             finish();
@@ -434,6 +440,7 @@ public class ShareActivity extends Activity {
         try {
             startActivity(browserIntent);
         } catch (Exception error) {
+            DownloadDiagnostics.recordFailure(this, "فتح الرابط المشترك في متصفح Cast", error, "فشل فتح BrowserActivity للرابط المشترك.");
             Toast.makeText(this, "تعذر فتح الرابط في متصفح أبو عزت كاست", Toast.LENGTH_LONG).show();
         }
         finish();
@@ -1169,6 +1176,7 @@ public class ShareActivity extends Activity {
             browserIntent.putExtra("auto_cast_tiktok_live", true);
             startActivity(browserIntent);
         } catch (Exception e) {
+            DownloadDiagnostics.recordFailure(this, "فتح رابط TikTok LIVE المشترك", e, "فشل فتح صفحة البث المباشر في المتصفح.");
             Toast.makeText(this, "تعذر فتح TikTok LIVE في المتصفح", Toast.LENGTH_SHORT).show();
         }
         finish();
@@ -1442,6 +1450,7 @@ public class ShareActivity extends Activity {
             browserIntent.setData(Uri.parse(url));
             startActivity(browserIntent);
         } catch (Exception e) {
+            DownloadDiagnostics.recordFailure(this, "فتح رابط Threads المشترك", e, "فشل فتح صفحة Threads في المتصفح.");
             Toast.makeText(this, "تعذر فتح Threads في المتصفح", Toast.LENGTH_SHORT).show();
         }
         finish();
