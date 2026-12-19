@@ -70,10 +70,15 @@ final class DownloadDiagnostics {
     static void showLatest(Activity activity) {
         if (activity == null || activity.isFinishing()) return;
         String report = activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(LATEST, "");
-        if (report.isEmpty()) return;
+        if (report.isEmpty()) {
+            new AlertDialog.Builder(activity).setTitle("تشخيص آخر خطأ")
+                    .setMessage("لا يوجد تقرير فشل محفوظ حتى الآن. عند حدوث خطأ في الاستخراج أو التنزيل أو الدمج سيُحفظ التقرير هنا تلقائيًا.")
+                    .setPositiveButton("حسنًا", null).show();
+            return;
+        }
         new AlertDialog.Builder(activity)
-                .setTitle("تقرير فشل التنزيل")
-                .setMessage("تم حفظ تقرير التشخيص. يمكنك نسخه أو مشاركته لإرسال سبب المشكلة.")
+                .setTitle("آخر تقرير فشل شامل")
+                .setMessage("هذا آخر خطأ مسجل من أي جزء في Cast، مع تفاصيل السبب والمرحلة والجهاز والشبكة. يمكنك نسخه أو مشاركته.")
                 .setPositiveButton("نسخ التقرير", (d, w) -> copy(activity, report))
                 .setNeutralButton("مشاركة التقرير", (d, w) -> share(activity, report))
                 .setNegativeButton("إغلاق", null).show();
