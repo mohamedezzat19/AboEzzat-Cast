@@ -103,6 +103,7 @@ public final class AppUpdater {
                         .setPositiveButton("تحديث", (d, w) -> download(downloadUrl, latest))
                         .show());
             } catch (Exception e) {
+                DownloadDiagnostics.recordFailure(activity, "التحقق من تحديث التطبيق", e, "فشل جلب معلومات أحدث إصدار.");
                 if (showResult) MAIN.post(() -> Toast.makeText(activity,
                         "تعذر التحقق من التحديث. تحقق من الإنترنت وحاول مرة أخرى.",
                         Toast.LENGTH_LONG).show());
@@ -235,6 +236,7 @@ public final class AppUpdater {
                     install(apk);
                 });
             } catch (Exception e) {
+                DownloadDiagnostics.recordFailure(activity, "تنزيل والتحقق من تحديث التطبيق", e, "فشل تنزيل APK أو التحقق من توقيعه/سلامته.");
                 if (apk.exists()) apk.delete();
                 android.util.Log.e("AboEzzatUpdater", "Classic update validation failed", e);
                 MAIN.post(() -> {
@@ -272,6 +274,7 @@ public final class AppUpdater {
             // Let Android resolve ACTION_INSTALL_PACKAGE directly.
             activity.startActivity(i);
         } catch (Exception e) {
+            DownloadDiagnostics.recordFailure(activity, "تشغيل مثبت تحديث التطبيق", e, "فشل فتح مثبت APK بعد اكتمال التنزيل.");
             android.util.Log.e("AboEzzatUpdater", "Could not launch Classic package installer", e);
             Toast.makeText(activity,
                     "تعذر فتح مثبت التحديث: " + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()),
