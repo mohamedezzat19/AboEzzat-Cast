@@ -692,7 +692,7 @@ public class CastKeepAliveService extends Service {
                 if (afd != null) {
                     try { afd.close(); } catch (IOException ignored) {}
                 }
-                DownloadDiagnostics.recordFailure(this, "تقديم ملف وسائط محلي للريسيفر", e, "فشل قراءة أو إرسال نطاق من ملف الوسائط المحلي.");
+                DownloadDiagnostics.recordFailure(CastKeepAliveService.this, "تقديم ملف وسائط محلي للريسيفر", e, "فشل قراءة أو إرسال نطاق من ملف الوسائط المحلي.");
                 android.util.Log.e("AboEzzatCast", "Failed to serve local media", e);
                 return newFixedLengthResponse(Response.Status.INTERNAL_ERROR, "text/plain",
                         "Error loading local media");
