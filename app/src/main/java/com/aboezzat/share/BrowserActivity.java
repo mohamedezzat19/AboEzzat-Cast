@@ -4923,6 +4923,7 @@ public class BrowserActivity extends Activity {
             endpoint = ReceiverApiClient.buildEndpoint(tvIp);
             receiverClient = ReceiverApiClient.create(this, Uri.parse(endpoint).getHost());
         } catch (Exception error) {
+            DownloadDiagnostics.recordFailure(this, "تجهيز اتصال الإرسال من المتصفح إلى الريسيفر", error, "فشل إنشاء عنوان الاتصال أو عميل TLS.");
             Toast.makeText(this, "تعذر تجهيز الاتصال بالريسيفر", Toast.LENGTH_LONG).show();
             return;
         }
@@ -4934,6 +4935,7 @@ public class BrowserActivity extends Activity {
                 .callTimeout(3000, java.util.concurrent.TimeUnit.MILLISECONDS)
                 .build().newCall(statusRequest).enqueue(new Callback() {
             @Override public void onFailure(Call call, IOException error) {
+                DownloadDiagnostics.recordFailure(BrowserActivity.this, "فحص حالة الريسيفر قبل الإرسال", error, "تعذر قراءة حالة التشغيل؛ سيتم إظهار خيارات الإرسال الآمنة.");
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
                     if (hiddenSocialCapture) {
@@ -4963,7 +4965,8 @@ public class BrowserActivity extends Activity {
                                     && ("video".equals(type) || "audio".equals(type) || "image".equals(type));
                         }
                     }
-                } catch (Exception ignored) {
+                } catch (Exception parseError) {
+                    DownloadDiagnostics.recordFailure(BrowserActivity.this, "تحليل حالة تشغيل الريسيفر", parseError, "استجابة status غير صالحة أو غير مكتملة؛ HTTP=" + response.code());
                 } finally {
                     response.close();
                 }
@@ -5167,6 +5170,7 @@ public class BrowserActivity extends Activity {
                 });
                 }
                 @Override public void onFailure(Call call, IOException error) {
+                    DownloadDiagnostics.recordFailure(BrowserActivity.this, "إرسال رابط أو وسائط من المتصفح إلى الريسيفر", error, "فشل طلب /queue أو إرسال الرابط المباشر؛ المصدر=" + mediaUrl);
                     finishSend(false, error == null ? "فشل الاتصال" : error.getMessage());
                 }
                 @Override public void onResponse(Call call, Response response) {
@@ -5179,10 +5183,14 @@ public class BrowserActivity extends Activity {
                         }
                     } catch (IOException ignored) { }
                     response.close();
+                    if (!accepted) DownloadDiagnostics.recordFailure(BrowserActivity.this,
+                            "رفض الريسيفر طلب الإرسال من المتصفح",
+                            "المصدر=" + mediaUrl + "؛ الاستجابة=" + detail);
                     finishSend(accepted, detail);
                 }
             });
         } catch (Exception error) {
+            DownloadDiagnostics.recordFailure(this, "تجهيز طلب الإرسال من المتصفح", error, "فشل بناء بيانات أو طلب إرسال الوسائط إلى الريسيفر.");
             Toast.makeText(this, "تعذر تجهيز طلب الإرسال: " + error.getMessage(),
                     Toast.LENGTH_LONG).show();
         }
