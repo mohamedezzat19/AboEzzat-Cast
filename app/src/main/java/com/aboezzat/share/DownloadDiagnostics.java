@@ -129,6 +129,7 @@ final class DownloadDiagnostics {
             if (!value.isEmpty()) reports.add(value);
         }
         final Set<Integer> selected = new HashSet<>();
+        final boolean[] syncingSelection = {false};
         final AlertDialog[] historyDialog = new AlertDialog[1];
         LinearLayout panel = new LinearLayout(activity);
         panel.setOrientation(LinearLayout.VERTICAL);
@@ -159,7 +160,9 @@ final class DownloadDiagnostics {
             check.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
             check.setOnCheckedChangeListener((button, checked) -> {
                 if (checked) selected.add(index); else selected.remove(index);
+                syncingSelection[0] = true;
                 selectAll.setChecked(selected.size() == reports.size());
+                syncingSelection[0] = false;
             });
             TextView view = new TextView(activity);
             view.setText("عرض");
@@ -195,6 +198,7 @@ final class DownloadDiagnostics {
             rows.addView(divider, new LinearLayout.LayoutParams(-1, Math.max(1, pad / 24)));
         }
         selectAll.setOnCheckedChangeListener((button, checked) -> {
+            if (syncingSelection[0]) return;
             selected.clear();
             if (checked) for (int i = 0; i < reports.size(); i++) selected.add(i);
             for (int i = 0; i < rows.getChildCount(); i++) {
@@ -208,7 +212,9 @@ final class DownloadDiagnostics {
                         final int index = i / 2;
                         box.setOnCheckedChangeListener((b, value) -> {
                             if (value) selected.add(index); else selected.remove(index);
+                            syncingSelection[0] = true;
                             selectAll.setChecked(selected.size() == reports.size());
+                            syncingSelection[0] = false;
                         });
                     }
                 }
