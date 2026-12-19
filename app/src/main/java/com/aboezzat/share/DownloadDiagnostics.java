@@ -12,6 +12,15 @@ import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.os.Build;
 import android.widget.Toast;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.CheckBox;
+import android.view.View;
+import android.graphics.Typeface;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.Set;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -89,20 +98,149 @@ final class DownloadDiagnostics {
     }
 
     static void showLatest(Activity activity) {
+        showHistory(activity);
+    }
+
+    /** Manage saved diagnostics: inspect, delete one, delete selected, or clear all. */
+    static void showHistory(Activity activity) {
         if (activity == null || activity.isFinishing()) return;
-        String report = activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(LATEST, "");
-        if (report.isEmpty()) {
-            new AlertDialog.Builder(activity).setTitle("تشخيص آخر خطأ")
-                    .setMessage("لا يوجد تقرير فشل محفوظ حتى الآن. عند حدوث خطأ في الاستخراج أو التنزيل أو الدمج سيُحفظ التقرير هنا تلقائيًا.")
+        android.content.SharedPreferences prefs = activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        JSONArray history;
+        try { history = new JSONArray(prefs.getString(HISTORY, "[]")); }
+        catch (Exception e) { history = new JSONArray(); }
+        if (history.length() == 0) {
+            String latest = prefs.getString(LATEST, "");
+            if (!latest.isEmpty()) history.put(latest);
+        }
+        if (history.length() == 0) {
+            new AlertDialog.Builder(activity).setTitle("تقارير التشخيص")
+                    .setMessage("لا توجد تقارير محفوظة حاليًا.")
                     .setPositiveButton("حسنًا", null).show();
             return;
         }
-        new AlertDialog.Builder(activity)
-                .setTitle("آخر تقرير فشل شامل")
-                .setMessage("آخر فشل محفوظ من التطبيق بالكامل، بما في ذلك الأعطال غير المتوقعة والأخطاء المسجلة من الوحدات المختلفة، مع المرحلة والتفاصيل والجهاز والشبكة.")
-                .setPositiveButton("نسخ التقرير", (d, w) -> copy(activity, report))
-                .setNeutralButton("مشاركة التقرير", (d, w) -> share(activity, report))
-                .setNegativeButton("إغلاق", null).show();
+
+        final ArrayList<String> reports = new ArrayList<>();
+        for (int i = 0; i < history.length(); i++) {
+            String value = history.optString(i, "");
+            if (!value.isEmpty()) reports.add(value);
+        }
+        final Set<Integer> selected = new HashSet<>();
+        LinearLayout panel = new LinearLayout(activity);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        int pad = (int) (16 * activity.getResources().getDisplayMetrics().density);
+        panel.setPadding(pad, pad, pad, pad);
+        CheckBox selectAll = new CheckBox(activity);
+        selectAll.setText("تحديد كل التقارير");
+        selectAll.setTextColor(0xFFFFFFFF);
+        panel.addView(selectAll);
+        ScrollView scroll = new ScrollView(activity);
+        LinearLayout rows = new LinearLayout(activity);
+        rows.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(rows);
+        for (int i = 0; i < reports.size(); i++) {
+            final int index = i;
+            String report = reports.get(i);
+            String time = "تقرير فشل";
+            for (String line : report.split("\\n")) {
+                if (line.startsWith("time:")) { time = line.substring(5).trim(); break; }
+            }
+            LinearLayout row = new LinearLayout(activity);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            row.setPadding(0, pad / 3, 0, pad / 3);
+            CheckBox check = new CheckBox(activity);
+            check.setText(time);
+            check.setTextColor(0xFFFFFFFF);
+            check.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+            check.setOnCheckedChangeListener((button, checked) -> {
+                if (checked) selected.add(index); else selected.remove(index);
+                selectAll.setChecked(selected.size() == reports.size());
+            });
+            TextView view = new TextView(activity);
+            view.setText("عرض");
+            view.setTextColor(0xFF80CBC4);
+            view.setTypeface(null, Typeface.BOLD);
+            view.setPadding(pad / 2, pad / 2, pad / 2, pad / 2);
+            view.setOnClickListener(v -> new AlertDialog.Builder(activity)
+                    .setTitle("تفاصيل تقرير التشخيص").setMessage(report)
+                    .setPositiveButton("نسخ", (d, w) -> copy(activity, report))
+                    .setNeutralButton("مشاركة", (d, w) -> share(activity, report))
+                    .setNegativeButton("إغلاق", null).show());
+            TextView delete = new TextView(activity);
+            delete.setText("حذف");
+            delete.setTextColor(0xFFFF8A80);
+            delete.setTypeface(null, Typeface.BOLD);
+            delete.setPadding(pad / 2, pad / 2, pad / 2, pad / 2);
+            delete.setOnClickListener(v -> new AlertDialog.Builder(activity)
+                    .setTitle("حذف التقرير؟").setMessage("سيتم حذف هذا التقرير نهائيًا من سجل التشخيص.")
+                    .setPositiveButton("حذف", (d, w) -> {
+                        ArrayList<String> remaining = new ArrayList<>(reports);
+                        remaining.remove(index);
+                        saveReports(prefs, remaining);
+                        Toast.makeText(activity, "تم حذف التقرير", Toast.LENGTH_SHORT).show();
+                        showHistory(activity);
+                    }).setNegativeButton("إلغاء", null).show());
+            row.addView(check);
+            row.addView(view);
+            row.addView(delete);
+            rows.addView(row);
+            View divider = new View(activity);
+            divider.setBackgroundColor(0x334FFFFFF);
+            rows.addView(divider, new LinearLayout.LayoutParams(-1, Math.max(1, pad / 24)));
+        }
+        selectAll.setOnCheckedChangeListener((button, checked) -> {
+            selected.clear();
+            if (checked) for (int i = 0; i < reports.size(); i++) selected.add(i);
+            for (int i = 0; i < rows.getChildCount(); i++) {
+                View child = rows.getChildAt(i);
+                if (child instanceof LinearLayout) {
+                    LinearLayout row = (LinearLayout) child;
+                    if (row.getChildCount() > 0 && row.getChildAt(0) instanceof CheckBox) {
+                        CheckBox box = (CheckBox) row.getChildAt(0);
+                        box.setOnCheckedChangeListener(null);
+                        box.setChecked(checked);
+                        final int index = i / 2;
+                        box.setOnCheckedChangeListener((b, value) -> {
+                            if (value) selected.add(index); else selected.remove(index);
+                            selectAll.setChecked(selected.size() == reports.size());
+                        });
+                    }
+                }
+            }
+        });
+        panel.addView(scroll, new LinearLayout.LayoutParams(-1, (int) (Math.min(reports.size(), 7) * 66 * activity.getResources().getDisplayMetrics().density)));
+        AlertDialog dialog = new AlertDialog.Builder(activity)
+                .setTitle("تقارير التشخيص (" + reports.size() + ")")
+                .setView(panel)
+                .setPositiveButton("حذف المحدد", (d, w) -> {
+                    if (selected.isEmpty()) {
+                        Toast.makeText(activity, "حدد تقريرًا واحدًا على الأقل", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    ArrayList<String> remaining = new ArrayList<>();
+                    for (int i = 0; i < reports.size(); i++) if (!selected.contains(i)) remaining.add(reports.get(i));
+                    saveReports(prefs, remaining);
+                    Toast.makeText(activity, "تم حذف " + selected.size() + " تقرير", Toast.LENGTH_SHORT).show();
+                    showHistory(activity);
+                })
+                .setNeutralButton("حذف الكل", (d, w) -> new AlertDialog.Builder(activity)
+                        .setTitle("حذف كل التقارير؟")
+                        .setMessage("سيتم حذف جميع تقارير التشخيص المحفوظة.")
+                        .setPositiveButton("حذف الكل", (confirm, which) -> {
+                            saveReports(prefs, new ArrayList<>());
+                            Toast.makeText(activity, "تم حذف جميع التقارير", Toast.LENGTH_SHORT).show();
+                        }).setNegativeButton("إلغاء", null).show())
+                .setNegativeButton("إغلاق", null).create();
+        dialog.show();
+    }
+
+    private static void saveReports(android.content.SharedPreferences prefs, ArrayList<String> reports) {
+        JSONArray array = new JSONArray();
+        for (String report : reports) array.put(report);
+        android.content.SharedPreferences.Editor edit = prefs.edit().putString(HISTORY, array.toString());
+        if (reports.isEmpty()) edit.remove(LATEST);
+        else edit.putString(LATEST, reports.get(0));
+        edit.apply();
     }
 
     static void showExtractionFailure(Activity activity, String url, String reason) {
