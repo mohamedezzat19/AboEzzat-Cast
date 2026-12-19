@@ -434,6 +434,7 @@ final class DownloadManagerDialog {
             intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             activity.startActivity(intent);
         } catch (Exception e) {
+            DownloadDiagnostics.recordFailure(activity, "فتح ملف تم تنزيله", e, "فشل فتح الملف بواسطة تطبيق خارجي.");
             Toast.makeText(activity, "لا يوجد تطبيق مناسب لفتح هذا الملف", Toast.LENGTH_SHORT).show();
         }
     }
@@ -446,6 +447,7 @@ final class DownloadManagerDialog {
             intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             activity.startActivity(Intent.createChooser(intent, "مشاركة الملف"));
         } catch (Exception e) {
+            DownloadDiagnostics.recordFailure(activity, "مشاركة ملف تم تنزيله", e, "فشل إنشاء مشاركة للملف.");
             Toast.makeText(activity, "تعذرت مشاركة الملف", Toast.LENGTH_SHORT).show();
         }
     }
