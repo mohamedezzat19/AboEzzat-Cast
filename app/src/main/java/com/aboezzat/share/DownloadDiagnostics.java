@@ -185,7 +185,7 @@ final class DownloadDiagnostics {
             row.addView(delete);
             rows.addView(row);
             View divider = new View(activity);
-            divider.setBackgroundColor(0x334FFFFFF);
+            divider.setBackgroundColor(0x33444444);
             rows.addView(divider, new LinearLayout.LayoutParams(-1, Math.max(1, pad / 24)));
         }
         selectAll.setOnCheckedChangeListener((button, checked) -> {
