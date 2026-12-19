@@ -151,6 +151,7 @@ public class ClipboardShortcutAccessibilityService extends AccessibilityService 
                         .putString("diag_clipboard_listener_status", "تم تسجيل مستمع الحافظة بنجاح")
                         .apply();
             } catch (Exception registrationError) {
+                DownloadDiagnostics.recordFailure(this, "تسجيل مستمع الحافظة", registrationError, "فشل تفعيل مستمع الحافظة لخدمة الالتقاط.");
                 getSharedPreferences(PREFS, MODE_PRIVATE | MODE_MULTI_PROCESS).edit()
                         .putBoolean("diag_clipboard_listener_registered", false)
                         .putString("diag_clipboard_listener_status",
@@ -884,17 +885,29 @@ public class ClipboardShortcutAccessibilityService extends AccessibilityService 
             new Thread(() -> {
                 java.net.HttpURLConnection connection = null;
                 boolean ok = false;
+                int responseCode = -1;
+                Exception requestError = null;
                 try {
                     connection = (java.net.HttpURLConnection) new java.net.URL(requestUrl).openConnection();
                     connection.setConnectTimeout(7000);
                     connection.setReadTimeout(7000);
                     connection.setRequestMethod("GET");
-                    ok = connection.getResponseCode() >= 200 && connection.getResponseCode() < 400;
-                } catch (Exception ignored) {
+                    responseCode = connection.getResponseCode();
+                    ok = responseCode >= 200 && responseCode < 400;
+                } catch (Exception error) {
+                    requestError = error;
                 } finally {
                     if (connection != null) connection.disconnect();
                 }
                 final boolean accepted = ok;
+                final int finalResponseCode = responseCode;
+                final Exception finalRequestError = requestError;
+                if (!accepted) {
+                    if (finalRequestError != null) DownloadDiagnostics.recordFailure(this,
+                            "إرسال رابط من فقاعة Web Video Caster", finalRequestError, "فشل إرسال الرابط إلى " + tvIp);
+                    else DownloadDiagnostics.recordFailure(this, "إرسال رابط من فقاعة Web Video Caster",
+                            "الريسيفر أعاد HTTP " + finalResponseCode + " عند استقبال الرابط.");
+                }
                 handler.post(() -> {
                     android.widget.Toast.makeText(this,
                             accepted ? "تم إرسال الرابط إلى Receiver" : "تعذر إرسال الرابط؛ راجع اتصال Receiver",
@@ -905,6 +918,7 @@ public class ClipboardShortcutAccessibilityService extends AccessibilityService 
                 });
             }).start();
         } catch (Exception e) {
+            DownloadDiagnostics.recordFailure(this, "تجهيز إرسال رابط من فقاعة Web Video Caster", e, "فشل إنشاء طلب HTTP للرابط.");
             android.widget.Toast.makeText(this, "الرابط غير صالح للإرسال",
                     android.widget.Toast.LENGTH_SHORT).show();
         }
@@ -932,6 +946,7 @@ public class ClipboardShortcutAccessibilityService extends AccessibilityService 
             startActivity(intent);
             removeCaptureOverlay();
         } catch (Exception e) {
+            DownloadDiagnostics.recordFailure(this, "فتح رابط ملتقط في متصفح Cast", e, "فشل فتح الرابط من فقاعة الالتقاط.");
             android.widget.Toast.makeText(this, "تعذر فتح الرابط في المتصفح",
                     android.widget.Toast.LENGTH_SHORT).show();
         }
