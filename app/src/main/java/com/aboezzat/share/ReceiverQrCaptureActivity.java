@@ -34,6 +34,7 @@ public class ReceiverQrCaptureActivity extends CaptureActivity {
             picker.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             startActivityForResult(picker, PICK_QR_IMAGE_REQUEST);
         } catch (Exception error) {
+            DownloadDiagnostics.recordFailure(this, "فتح معرض الصور في ماسح QR", error, "فشل فتح منتقي صورة QR.");
             Toast.makeText(this, "تعذر فتح معرض الصور.", Toast.LENGTH_LONG).show();
         }
     }
