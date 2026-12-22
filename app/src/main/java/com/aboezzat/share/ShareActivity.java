@@ -393,11 +393,20 @@ public class ShareActivity extends Activity {
                 || host.endsWith(".youtube-nocookie.com")) {
 
             YoutubeDirectExtractor.extract(url, new YoutubeDirectExtractor.Callback() {
-                @Override public void onSuccess(String videoUrl, String audioUrl, String title, String quality) {
+                @Override public void onSuccess(String videoUrl, String audioUrl, String title,
+                                                String quality, String userAgent) {
                     if (isFinishing() || videoUrl == null || videoUrl.trim().isEmpty()) return;
-                    // Send extracted media renditions only. A separate audio URL is
-                    // included when YouTube's highest-quality video is video-only.
-                    sendToTv(targetTvIp, videoUrl, audioUrl, false, url);
+                    // Keep the exact User-Agent used by NewPipe extraction attached to
+                    // BOTH Googlevideo renditions. These signed URLs can return HTTP 403
+                    // when Receiver requests them with a different client identity.
+                    Map<String, String> playbackHeaders = new java.util.LinkedHashMap<>();
+                    if (userAgent != null && !userAgent.trim().isEmpty()) {
+                        playbackHeaders.put("user-agent", userAgent.trim());
+                    }
+                    playbackHeaders.put("referer", "https://www.youtube.com/");
+                    playbackHeaders.put("origin", "https://www.youtube.com");
+                    playbackHeaders.put("accept-language", "ar-EG,ar;q=0.9,en-US;q=0.8");
+                    sendToTv(targetTvIp, videoUrl, audioUrl, false, url, playbackHeaders);
                 }
 
                 @Override public void onError(String reason) {
@@ -1544,7 +1553,12 @@ public class ShareActivity extends Activity {
                     JSONObject headers = new JSONObject();
                     // Match the User-Agent actually used by NewPipe when resolving
                     // googlevideo URLs; a WebView UA can make Receiver requests return 403.
-                    headers.put("user-agent", YoutubeDirectExtractor.getStreamUserAgent());
+                    String extractedUserAgent = mediaHeaders == null
+                            ? null : mediaHeaders.get("user-agent");
+                    headers.put("user-agent", extractedUserAgent == null
+                            || extractedUserAgent.trim().isEmpty()
+                            ? YoutubeDirectExtractor.getStreamUserAgent()
+                            : extractedUserAgent.trim());
                     headers.put("referer", "https://www.youtube.com/");
                     headers.put("origin", "https://www.youtube.com");
                     headers.put("accept-language", "ar-EG,ar;q=0.9,en-US;q=0.8");
