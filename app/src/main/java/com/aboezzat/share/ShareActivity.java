@@ -393,6 +393,14 @@ public class ShareActivity extends Activity {
                 || host.endsWith(".youtube-nocookie.com")) {
 
             YoutubeDirectExtractor.extract(url, new YoutubeDirectExtractor.Callback() {
+                // Keep compatibility with the extractor's required four-argument
+                // callback. The five-argument overload below carries the exact UA.
+                @Override public void onSuccess(String videoUrl, String audioUrl, String title,
+                                                String quality) {
+                    onSuccess(videoUrl, audioUrl, title, quality,
+                            YoutubeDirectExtractor.getStreamUserAgent());
+                }
+
                 @Override public void onSuccess(String videoUrl, String audioUrl, String title,
                                                 String quality, String userAgent) {
                     if (isFinishing() || videoUrl == null || videoUrl.trim().isEmpty()) return;
