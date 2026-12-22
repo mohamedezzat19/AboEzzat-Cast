@@ -1,6 +1,13 @@
 package com.aboezzat.share;
 
-import android.app.Activity;
+import android.Manifest;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import androidx.core.content.FileProvider;
 import android.media.MediaCodec;
 import android.media.MediaExtractor;
 import android.media.MediaFormat;
@@ -56,6 +63,7 @@ final class BrowserFileDownloader {
     }
 
     static void start(Activity activity, String url, String type, String hintedMime, String referer, String contentTitle, String posterUrl) {
+        requestNotificationPermission(activity);
         if (activity == null || url == null || url.trim().isEmpty()) {
             if (activity != null) Toast.makeText(activity, "رابط التنزيل غير صالح", Toast.LENGTH_LONG).show();
             return;
@@ -103,6 +111,7 @@ final class BrowserFileDownloader {
             item.put("progress", -1);
             item.put("created", System.currentTimeMillis());
             saveItem(activity, item);
+            postDownloadNotification(activity, item);
         } catch (Exception ignored) {}
 
         Toast.makeText(activity, "بدأ تنزيل الملف داخل متصفح AboEzzat", Toast.LENGTH_SHORT).show();
@@ -196,6 +205,7 @@ final class BrowserFileDownloader {
 
     /** Extracts audio from either a muxed video file or a standalone audio rendition and saves MP3. */
     static void startMp3(Activity activity, String sourceUrl, String referer, String title) {
+        requestNotificationPermission(activity);
         if (activity == null || !isHttpUrl(sourceUrl)) {
             if (activity != null) Toast.makeText(activity, "رابط مصدر الصوت غير صالح", Toast.LENGTH_LONG).show();
             return;
@@ -216,6 +226,7 @@ final class BrowserFileDownloader {
             record.put("bytes", 0L); record.put("total", -1L); record.put("progress", -1);
             record.put("created", System.currentTimeMillis()); record.put("operation", "mp3");
             saveItem(activity, record);
+            postDownloadNotification(activity, record);
         } catch (Exception ignored) {}
         Toast.makeText(activity, "بدأ استخراج الصوت وتحويله إلى MP3", Toast.LENGTH_SHORT).show();
         final String pageReferer = referer == null ? "" : referer;
@@ -298,6 +309,7 @@ final class BrowserFileDownloader {
     }
 
     static void startMux(Activity activity, String videoUrl, String audioUrl, String referer, String title, String posterUrl) {
+        requestNotificationPermission(activity);
         if (activity == null || videoUrl == null || videoUrl.trim().isEmpty()
                 || audioUrl == null || audioUrl.trim().isEmpty()) {
             if (activity != null) Toast.makeText(activity, "حدد مسار فيديو ومسار صوت أولاً", Toast.LENGTH_LONG).show();
@@ -334,6 +346,7 @@ final class BrowserFileDownloader {
             record.put("operation", "mux");
             if (posterUrl != null && (posterUrl.startsWith("http://") || posterUrl.startsWith("https://"))) record.put("poster", posterUrl);
             saveItem(activity, record);
+            postDownloadNotification(activity, record);
         } catch (Exception ignored) {}
 
         Toast.makeText(activity, "بدأ تنزيل مسار الفيديو والصوت ودمجهما في ملف واحد", Toast.LENGTH_LONG).show();
@@ -572,6 +585,7 @@ final class BrowserFileDownloader {
             item.put("progress", total > 0 ? (int) Math.min(99, bytes * 100L / total) : -1);
             item.put("status", "downloading");
             saveItem(context, item);
+            postDownloadNotification(context, item);
         } catch (Exception ignored) {}
     }
 
@@ -598,6 +612,7 @@ final class BrowserFileDownloader {
             item.put("progress", 100);
             item.put("status", "complete");
             saveItem(context, item);
+            postDownloadNotification(context, item);
         } catch (Exception ignored) {}
     }
 
@@ -609,6 +624,7 @@ final class BrowserFileDownloader {
             item.put("error", error);
             item.put("progress", 0);
             saveItem(context, item);
+            postDownloadNotification(context, item);
             String operation = item.optString("operation", "direct-download");
             String phase = "mp3".equals(operation) ? "استخراج وتحويل الصوت إلى MP3"
                     : "mux".equals(operation) ? "تنزيل ودمج مسارات الفيديو والصوت"
@@ -617,6 +633,68 @@ final class BrowserFileDownloader {
         } catch (Exception ignored) {}
     }
 
+    private static final String DOWNLOAD_CHANNEL = "aboadam_download_progress";
+    private static final String COMPLETE_CHANNEL = "aboadam_download_complete";
+
+    private static void requestNotificationPermission(Activity activity) {
+        if (activity == null || Build.VERSION.SDK_INT < 33) return;
+        try {
+            if (activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                activity.requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 7082);
+            }
+        } catch (Exception ignored) {}
+    }
+
+    private static void postDownloadNotification(Context context, JSONObject item) {
+        if (context == null || item == null) return;
+        try {
+            NotificationManager manager = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (manager == null) return;
+            if (Build.VERSION.SDK_INT >= 26) {
+                if (manager.getNotificationChannel(DOWNLOAD_CHANNEL) == null) manager.createNotificationChannel(new NotificationChannel(DOWNLOAD_CHANNEL, "تنزيلات AboAdam Cast", NotificationManager.IMPORTANCE_LOW));
+                if (manager.getNotificationChannel(COMPLETE_CHANNEL) == null) manager.createNotificationChannel(new NotificationChannel(COMPLETE_CHANNEL, "اكتمال التنزيلات", NotificationManager.IMPORTANCE_DEFAULT));
+            }
+            long id = item.optLong("id", System.currentTimeMillis());
+            int notificationId = 0x20000000 | (int) (id & 0x0fffffffL);
+            String title = item.optString("title", item.optString("file", "ملف"));
+            String status = item.optString("status", "downloading");
+            String mime = item.optString("mime", "application/octet-stream");
+            long bytes = item.optLong("bytes", 0L);
+            long total = item.optLong("total", -1L);
+            int progress = item.optInt("progress", -1);
+            boolean complete = "complete".equals(status);
+            boolean failed = "failed".equals(status);
+            Intent openIntent;
+            if (complete) {
+                openIntent = new Intent(Intent.ACTION_VIEW);
+                Uri fileUri = Uri.parse(item.optString("uri", ""));
+                if ("file".equalsIgnoreCase(fileUri.getScheme())) fileUri = FileProvider.getUriForFile(context, context.getPackageName() + ".fileprovider", new File(fileUri.getPath()));
+                openIntent.setDataAndType(fileUri, mime);
+                openIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            } else {
+                openIntent = new Intent(context, MainActivity.class);
+                openIntent.putExtra("open_downloads", true);
+                openIntent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            }
+            PendingIntent contentIntent = PendingIntent.getActivity(context, notificationId, openIntent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            String message;
+            if (complete) message = "اكتمل التنزيل • " + formatBytes(bytes) + " — اضغط لفتح الملف";
+            else if (failed) message = "فشل التنزيل: " + item.optString("error", "سبب غير محدد");
+            else {
+                String stage = item.optString("stage", "");
+                message = (stage.isEmpty() ? "جارٍ التنزيل" : stage) + " • " + formatBytes(bytes);
+                if (total > 0) message += " من " + formatBytes(total);
+            }
+            Notification.Builder builder = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(context, complete || failed ? COMPLETE_CHANNEL : DOWNLOAD_CHANNEL) : new Notification.Builder(context);
+            builder.setSmallIcon(context.getApplicationInfo().icon).setContentTitle((complete ? "اكتمل تنزيل " : failed ? "تعذر تنزيل " : "جارٍ تنزيل ") + title).setContentText(message).setStyle(new Notification.BigTextStyle().bigText(message)).setContentIntent(contentIntent).setOnlyAlertOnce(true).setAutoCancel(complete || failed).setOngoing(!complete && !failed).setShowWhen(true).setWhen(item.optLong("created", System.currentTimeMillis()));
+            if (!complete && !failed) {
+                if (total > 0 && progress >= 0) builder.setProgress(100, Math.min(99, Math.max(0, progress)), false);
+                else builder.setProgress(0, 0, true);
+            } else if (complete) builder.setProgress(100, 100, false);
+            if (Build.VERSION.SDK_INT < 26) builder.setPriority(complete || failed ? Notification.PRIORITY_DEFAULT : Notification.PRIORITY_LOW);
+            manager.notify(notificationId, builder.build());
+        } catch (Exception error) { android.util.Log.w("AboAdamDownload", "Could not update download notification", error); }
+    }
     private static synchronized JSONObject findItem(Context context, long id) {
         JSONArray items = readItems(context);
         for (int i = 0; i < items.length(); i++) {
