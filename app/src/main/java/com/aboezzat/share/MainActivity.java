@@ -2349,8 +2349,38 @@ prefs = getSharedPreferences("AboEzzatSharePrefs", MODE_PRIVATE | MODE_MULTI_PRO
                 new NamedPlaylistResolveCallback() {
                     @Override public void onResolved(JSONArray firstQueue) {
                         if (firstQueue == null || firstQueue.length() == 0) {
-                            Toast.makeText(MainActivity.this,
-                                    "تعذر تجهيز أول فيديو في القائمة للتشغيل.", Toast.LENGTH_LONG).show();
+                            // If the first YouTube item is temporarily blocked, do not
+                            // abandon the playlist: resolve the remaining entries and
+                            // start with the first playable item instead.
+                            if (savedItems.length() > 1) {
+                                JSONArray fallbackSaved = new JSONArray();
+                                for (int i = 1; i < savedItems.length(); i++) {
+                                    JSONObject item = savedItems.optJSONObject(i);
+                                    if (item != null) fallbackSaved.put(item);
+                                }
+                                resolveNamedPlaylistItems(fallbackSaved, 0, new JSONArray(),
+                                        phoneIp, mediaPin, new NamedPlaylistResolveCallback() {
+                                            @Override public void onResolved(JSONArray fallbackQueue) {
+                                                if (fallbackQueue != null && fallbackQueue.length() > 0) {
+                                                    Log.w("AboEzzatCast", "First playlist item unavailable; "
+                                                            + "starting from next playable item");
+                                                    sendNamedQueueBatch(targets, fallbackQueue, "replace", false);
+                                                } else {
+                                                    Toast.makeText(MainActivity.this,
+                                                            "تعذر استخراج أي عنصر قابل للتشغيل من القائمة.",
+                                                            Toast.LENGTH_LONG).show();
+                                                }
+                                            }
+                                            @Override public void onError(int itemNumber, String reason) {
+                                                Log.w("AboEzzatCast", "Playlist fallback resolution failed at item "
+                                                        + (itemNumber + 1) + ": " + reason);
+                                            }
+                                        });
+                            } else {
+                                Toast.makeText(MainActivity.this,
+                                        "تعذر استخراج أول فيديو من القائمة. راجع تقرير YouTube.",
+                                        Toast.LENGTH_LONG).show();
+                            }
                             return;
                         }
                         sendNamedQueueBatch(targets, firstQueue, "replace", false);
