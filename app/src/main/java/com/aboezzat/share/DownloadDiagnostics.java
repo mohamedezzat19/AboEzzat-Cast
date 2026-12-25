@@ -307,6 +307,10 @@ final class DownloadDiagnostics {
 
     private static String diagnose(String reason) {
         String value = reason == null ? "" : reason.toLowerCase(Locale.ROOT);
+        if (value.contains("login_required") || value.contains("sign in to confirm")
+                || value.contains("not a bot") || value.contains("confirm you're not a bot")) {
+            return "YouTube رفض استخراج الفيديو كمستخدم مجهول (LOGIN_REQUIRED) ولم يُرجع رابط وسائط. افتح YouTube داخل متصفح AboAdam Cast وسجّل الدخول إلى حسابك بنفسك إذا كان لديك حساب، ثم أعد المحاولة بعد اكتمال تحميل الصفحة. إذا استمر الرفض، جرّب إيقاف VPN أو تغيير خادم VPN/الشبكة وانتظر قليلًا؛ قد يكون عنوان IP مقيّدًا مؤقتًا. لا يمكن للتطبيق تجاوز اختبار التحقق الذي يفرضه YouTube.";
+        }
         if (value.contains("http 401") || value.contains("http 403")) return "رفض المصدر الطلب؛ قد يكون الرابط منتهي الصلاحية أو يحتاج جلسة/صلاحية مشاهدة.";
         if (value.contains("http 404")) return "المصدر لم يجد الملف؛ أعد استخراج رابط جديد من صفحة الفيديو.";
         if (value.contains("http 429")) return "المصدر فرض حدًا مؤقتًا للطلبات؛ انتظر ثم أعد المحاولة.";
