@@ -2505,7 +2505,9 @@ prefs = getSharedPreferences("AboEzzatSharePrefs", MODE_PRIVATE | MODE_MULTI_PRO
                 final JSONObject saved = savedItems.optJSONObject(itemIndex);
                 final String remoteUrl = saved.optString("url", "").trim();
                 inFlight[0]++;
-                YoutubeDirectExtractor.extract(remoteUrl, new YoutubeDirectExtractor.Callback() {
+                YoutubeDirectExtractor.extract(remoteUrl,
+                        YoutubeDirectExtractor.getWebViewSessionCookies(),
+                        new YoutubeDirectExtractor.Callback() {
                     @Override public void onSuccess(String videoUrl, String audioUrl,
                                                     String title, String quality) {
                         onSuccess(videoUrl, audioUrl, title, quality,
