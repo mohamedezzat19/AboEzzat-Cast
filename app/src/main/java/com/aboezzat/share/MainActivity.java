@@ -2466,11 +2466,10 @@ prefs = getSharedPreferences("AboEzzatSharePrefs", MODE_PRIVATE | MODE_MULTI_PRO
             callback.onResolved(ordered);
             return;
         }
-        final int[] next = {0}, inFlight = {0}, completed = {0};
-        final boolean[] failed = {false}, delivered = {false};
+        final int[] next = {0}, inFlight = {0}, completed = {0}, skipped = {0};
+        final boolean[] delivered = {false};
         final Runnable[] pump = new Runnable[1];
         pump[0] = () -> {
-            if (failed[0]) return;
             while (inFlight[0] < 2 && next[0] < youtubeIndexes.size()) {
                 final int itemIndex = youtubeIndexes.get(next[0]++);
                 final JSONObject saved = savedItems.optJSONObject(itemIndex);
@@ -2484,7 +2483,6 @@ prefs = getSharedPreferences("AboEzzatSharePrefs", MODE_PRIVATE | MODE_MULTI_PRO
                     }
                     @Override public void onSuccess(String videoUrl, String audioUrl,
                                                     String title, String quality, String userAgent) {
-                        if (failed[0]) return;
                         try {
                             if (videoUrl == null || videoUrl.trim().isEmpty() || !videoUrl.startsWith("http"))
                                 throw new IOException("المستخرج لم يرجع رابط فيديو مباشر صالحًا");
@@ -2510,26 +2508,39 @@ prefs = getSharedPreferences("AboEzzatSharePrefs", MODE_PRIVATE | MODE_MULTI_PRO
                             completed[0]++;
                             pump[0].run();
                         } catch (Exception error) {
-                            failed[0] = true;
-                            DownloadDiagnostics.recordFailure(MainActivity.this, "تحويل نتيجة استخراج YouTube لقائمة التشغيل", error, "فشل تجهيز بيانات الفيديو المستخرج؛ العنصر " + (itemIndex + 1) + "؛ المصدر=" + remoteUrl);
-                            callback.onError(itemIndex + 1, "تعذر تجهيز بيانات الفيديو المستخرج");
+                            inFlight[0]--;
+                            completed[0]++;
+                            skipped[0]++;
+                            DownloadDiagnostics.recordFailure(MainActivity.this, "تحويل نتيجة استخراج YouTube لقائمة التشغيل", error, "تم تخطي العنصر ومتابعة بقية القائمة؛ العنصر " + (itemIndex + 1) + "؛ المصدر=" + remoteUrl);
+                            Log.w("AboEzzatCast", "Skipped unplayable playlist item "
+                                    + (itemIndex + 1) + ": " + error.getMessage());
+                            pump[0].run();
                         }
                     }
                     @Override public void onError(String reason) {
-                        if (failed[0]) return;
-                        failed[0] = true;
+                        inFlight[0]--;
+                        completed[0]++;
+                        skipped[0]++;
+                        String detail = reason == null || reason.trim().isEmpty()
+                                ? "فشل استخراج رابط الفيديو المباشر" : reason;
                         DownloadDiagnostics.recordFailure(MainActivity.this, "استخراج فيديو YouTube داخل قائمة التشغيل",
-                                "العنصر " + (itemIndex + 1) + "؛ المصدر=" + remoteUrl + "؛ السبب=" + (reason == null ? "غير محدد" : reason));
-                        callback.onError(itemIndex + 1, reason == null || reason.trim().isEmpty()
-                                ? "فشل استخراج رابط الفيديو المباشر" : reason);
+                                "تم تخطي العنصر ومتابعة بقية القائمة؛ العنصر " + (itemIndex + 1)
+                                        + "؛ المصدر=" + remoteUrl + "؛ السبب=" + detail);
+                        Log.w("AboEzzatCast", "Skipped YouTube playlist item "
+                                + (itemIndex + 1) + " of " + savedItems.length() + ": " + detail);
+                        pump[0].run();
                     }
                 });
             }
-            if (!failed[0] && !delivered[0] && completed[0] == youtubeIndexes.size()
-                    && inFlight[0] == 0) {
+            if (!delivered[0] && completed[0] == youtubeIndexes.size()
+                    && inFlight[0] == 0 && next[0] == youtubeIndexes.size()) {
                 delivered[0] = true;
                 JSONArray ordered = new JSONArray();
                 for (JSONObject entry : resolved) if (entry != null) ordered.put(entry);
+                if (skipped[0] > 0) {
+                    Log.w("AboEzzatCast", "Playlist extraction finished with "
+                            + skipped[0] + " skipped item(s); playable=" + ordered.length());
+                }
                 callback.onResolved(ordered);
             }
         };
