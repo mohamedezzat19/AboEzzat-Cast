@@ -70,6 +70,13 @@ public final class YoutubeDirectExtractor {
     // Per-extraction WebView session snapshot. Never persisted or logged, and only
     // attached to requests whose host is youtube.com or one of its subdomains.
     private static final ThreadLocal<String> extractionCookies = new ThreadLocal<>();
+    // Safe per-request telemetry only; never stores or logs cookie values.
+    private static final ThreadLocal<Boolean> youtubeCookieHeaderSent = new ThreadLocal<>();
+
+    private static String sessionDiagnostic(boolean snapshotPresent) {
+        return "[YouTube session: cookie snapshot=" + (snapshotPresent ? "present" : "missing")
+                + ", cookie header attached=" + Boolean.TRUE.equals(youtubeCookieHeaderSent.get()) + "]";
+    }
 
     private YoutubeDirectExtractor() {}
 
@@ -104,6 +111,7 @@ public final class YoutubeDirectExtractor {
                         || requestHost.toLowerCase(Locale.ROOT).endsWith(".youtube.com"))
                         && sessionCookies != null && !sessionCookies.isEmpty()) {
                     builder.header("Cookie", sessionCookies);
+                    youtubeCookieHeaderSent.set(true);
                 }
                 String method = request.httpMethod();
                 if ("POST".equalsIgnoreCase(method)) {
@@ -134,6 +142,8 @@ public final class YoutubeDirectExtractor {
         if (callback == null) return;
         final String safeCookies = sanitizeSessionCookies(youtubeCookies);
         WORKER.execute(() -> {
+            youtubeCookieHeaderSent.set(false);
+            youtubeCookieHeaderSent.set(false);
             if (safeCookies != null) extractionCookies.set(safeCookies);
             try {
                 String canonicalPageUrl = normalizeYouTubePageUrl(pageUrl);
@@ -219,13 +229,15 @@ public final class YoutubeDirectExtractor {
             } catch (Throwable error) {
                 Log.e(TAG, "Sender-side YouTube extraction failed", error);
                 String message = error.getMessage();
-                final String reason = message == null || message.trim().isEmpty()
-                        ? "تعذر استخراج رابط مباشر" : message;
+                final String reason = (message == null || message.trim().isEmpty()
+                        ? "تعذر استخراج رابط مباشر" : message)
+                        + "\\n" + sessionDiagnostic(safeCookies != null);
                 new android.os.Handler(android.os.Looper.getMainLooper()).post(
                         () -> callback.onError(reason));
             } finally {
                 extractionCookies.remove();
                 extractionUserAgent.remove();
+                youtubeCookieHeaderSent.remove();
             }
         });
     }
@@ -336,12 +348,14 @@ public final class YoutubeDirectExtractor {
             } catch (Throwable error) {
                 Log.e(TAG, "YouTube quality extraction failed", error);
                 String message = error.getMessage();
-                final String reason = message == null || message.trim().isEmpty()
-                        ? "تعذر استخراج جودات الفيديو" : message;
+                final String reason = (message == null || message.trim().isEmpty()
+                        ? "تعذر استخراج جودات الفيديو" : message)
+                        + "\\n" + sessionDiagnostic(safeCookies != null);
                 new android.os.Handler(android.os.Looper.getMainLooper()).post(
                         () -> callback.onError(reason));
             } finally {
                 extractionCookies.remove();
+                youtubeCookieHeaderSent.remove();
             }
         });
     }
