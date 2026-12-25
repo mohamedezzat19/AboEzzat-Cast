@@ -340,7 +340,7 @@ public final class YoutubeDirectExtractor {
         if (cookies == null) return null;
         String value = cookies.trim();
         if (value.isEmpty() || value.length() > 8192
-                || value.indexOf('\\r') >= 0 || value.indexOf('\\n') >= 0) return null;
+                || value.indexOf('\r') >= 0 || value.indexOf('\n') >= 0) return null;
         return value;
     }
 
