@@ -66,6 +66,9 @@ public final class YoutubeDirectExtractor {
     private static volatile boolean initialized;
     private static volatile String streamRequestUserAgent = STREAM_USER_AGENT;
     private static final ThreadLocal<String> extractionUserAgent = new ThreadLocal<>();
+    // Per-extraction WebView session snapshot. Never persisted or logged, and only
+    // attached to requests whose host is youtube.com or one of its subdomains.
+    private static final ThreadLocal<String> extractionCookies = new ThreadLocal<>();
 
     private YoutubeDirectExtractor() {}
 
@@ -93,6 +96,13 @@ public final class YoutubeDirectExtractor {
                     streamRequestUserAgent = STREAM_USER_AGENT;
                     extractionUserAgent.set(STREAM_USER_AGENT);
                     builder.header("User-Agent", STREAM_USER_AGENT);
+                }
+                String requestHost = Uri.parse(request.url()).getHost();
+                String sessionCookies = extractionCookies.get();
+                if (requestHost != null && (requestHost.equalsIgnoreCase("youtube.com")
+                        || requestHost.toLowerCase(Locale.ROOT).endsWith(".youtube.com"))
+                        && sessionCookies != null && !sessionCookies.isEmpty()) {
+                    builder.header("Cookie", sessionCookies);
                 }
                 String method = request.httpMethod();
                 if ("POST".equalsIgnoreCase(method)) {
@@ -236,8 +246,20 @@ public final class YoutubeDirectExtractor {
      * stable default rendition.
      */
     public static void extractAvailableQualities(String pageUrl, QualityCallback callback) {
+        extractAvailableQualities(pageUrl, null, callback);
+    }
+
+    /**
+     * Uses the current, user-owned YouTube WebView cookie snapshot when available.
+     * Cookies stay in this worker thread for this extraction only; the no-cookie
+     * overload remains a safe fallback for callers without a browser session.
+     */
+    public static void extractAvailableQualities(String pageUrl, String youtubeCookies,
+                                                  QualityCallback callback) {
         if (callback == null) return;
+        final String safeCookies = sanitizeSessionCookies(youtubeCookies);
         WORKER.execute(() -> {
+            if (safeCookies != null) extractionCookies.set(safeCookies);
             try {
                 String canonicalPageUrl = normalizeYouTubePageUrl(pageUrl);
                 if (canonicalPageUrl == null) {
@@ -308,8 +330,18 @@ public final class YoutubeDirectExtractor {
                         ? "تعذر استخراج جودات الفيديو" : message;
                 new android.os.Handler(android.os.Looper.getMainLooper()).post(
                         () -> callback.onError(reason));
+            } finally {
+                extractionCookies.remove();
             }
         });
+    }
+
+    private static String sanitizeSessionCookies(String cookies) {
+        if (cookies == null) return null;
+        String value = cookies.trim();
+        if (value.isEmpty() || value.length() > 8192
+                || value.indexOf('\\r') >= 0 || value.indexOf('\\n') >= 0) return null;
+        return value;
     }
 
     private static List<VideoStream> chooseDistinctStableQualities(List<VideoStream> streams) {
