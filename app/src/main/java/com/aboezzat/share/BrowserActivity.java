@@ -4807,7 +4807,13 @@ public class BrowserActivity extends Activity {
             if (pageUrl.equals(youtubeExtractionInProgressFor)) return;
             youtubeExtractionInProgressFor = pageUrl;
         }
-        YoutubeDirectExtractor.extractAvailableQualities(pageUrl,
+        // Reuse the user's existing YouTube WebView session when they have signed in.
+        // CookieManager returns only this app's WebView cookies; the extractor keeps
+        // the snapshot in-memory for this request and restricts it to youtube.com hosts.
+        String youtubeSessionCookies = CookieManager.getInstance().getCookie("https://www.youtube.com");
+        Log.i(TAG, "YouTube extraction session cookies available="
+                + (youtubeSessionCookies != null && !youtubeSessionCookies.trim().isEmpty()));
+        YoutubeDirectExtractor.extractAvailableQualities(pageUrl, youtubeSessionCookies,
                 new YoutubeDirectExtractor.QualityCallback() {
             @Override public void onSuccess(List<YoutubeDirectExtractor.QualityOption> options) {
                 boolean shouldCast;
