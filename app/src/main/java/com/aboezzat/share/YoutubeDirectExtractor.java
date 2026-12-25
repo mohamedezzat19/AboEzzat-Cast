@@ -2,6 +2,7 @@ package com.aboezzat.share;
 
 import android.net.Uri;
 import android.util.Log;
+import android.webkit.CookieManager;
 
 import org.schabi.newpipe.extractor.NewPipe;
 import org.schabi.newpipe.extractor.downloader.Downloader;
@@ -126,8 +127,14 @@ public final class YoutubeDirectExtractor {
     }
 
     public static void extract(String pageUrl, Callback callback) {
+        extract(pageUrl, null, callback);
+    }
+
+    public static void extract(String pageUrl, String youtubeCookies, Callback callback) {
         if (callback == null) return;
+        final String safeCookies = sanitizeSessionCookies(youtubeCookies);
         WORKER.execute(() -> {
+            if (safeCookies != null) extractionCookies.set(safeCookies);
             try {
                 String canonicalPageUrl = normalizeYouTubePageUrl(pageUrl);
                 if (canonicalPageUrl == null) {
@@ -216,6 +223,9 @@ public final class YoutubeDirectExtractor {
                         ? "تعذر استخراج رابط مباشر" : message;
                 new android.os.Handler(android.os.Looper.getMainLooper()).post(
                         () -> callback.onError(reason));
+            } finally {
+                extractionCookies.remove();
+                extractionUserAgent.remove();
             }
         });
     }
@@ -334,6 +344,14 @@ public final class YoutubeDirectExtractor {
                 extractionCookies.remove();
             }
         });
+    }
+
+    public static String getWebViewSessionCookies() {
+        try {
+            CookieManager manager = CookieManager.getInstance();
+            manager.flush();
+            return sanitizeSessionCookies(manager.getCookie("https://www.youtube.com"));
+        } catch (Exception ignored) { return null; }
     }
 
     private static String sanitizeSessionCookies(String cookies) {
