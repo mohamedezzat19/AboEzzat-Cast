@@ -2356,7 +2356,7 @@ public class BrowserActivity extends Activity {
                 youtubeCastPendingFor = "";
             }
             clearCapturedMedia();
-            runOnUiThread(() -> new Handler(Looper.getMainLooper()).postDelayed(() -> {
+            runOnUiThread(() -> new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
                 if (!isFinishing() && !isDestroyed() && canonical.equals(activeYouTubeWatchUrl)) {
                     extractYouTubeForPage(canonical, false);
                 }
