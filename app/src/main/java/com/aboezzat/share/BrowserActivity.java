@@ -1764,9 +1764,7 @@ public class BrowserActivity extends Activity {
                     genericAutoSniffUntilMs = shouldAutoCaptureGenericPage(loadedUrl)
                             ? System.currentTimeMillis() + 10 * 60 * 1000L : 0L;
                     clearCapturedMedia();
-                    if (!activeYouTubeWatchUrl.isEmpty()) {
-                        extractYouTubeForPage(activeYouTubeWatchUrl, false);
-                    }
+                    // Wait for the YouTube document and WebView session to settle.
                 }
             }
 
@@ -1794,6 +1792,15 @@ public class BrowserActivity extends Activity {
                 if (isTikTokLivePage(view.getUrl())) injectTikTokLiveAutoplay(view);
                 injectYouTubePageUrlTracker(view);
                 injectTikTokPageUrlTracker(view);
+                if (getCurrentWebView() == view && !activeYouTubeWatchUrl.isEmpty()) {
+                    final String readyYouTubePage = activeYouTubeWatchUrl;
+                    view.postDelayed(() -> {
+                        if (!isFinishing() && !isDestroyed() && getCurrentWebView() == view
+                                && readyYouTubePage.equals(activeYouTubeWatchUrl)) {
+                            extractYouTubeForPage(readyYouTubePage, false);
+                        }
+                    }, 900L);
+                }
                 // YouTube extraction starts only after the player reports actual playback
                 // through JsBridge; keep page URL snapshots on the UI thread.
                 if (isGenericAutoSniffActive() && shouldAutoCaptureGenericPage(loadedUrl)) {
@@ -2349,7 +2356,11 @@ public class BrowserActivity extends Activity {
                 youtubeCastPendingFor = "";
             }
             clearCapturedMedia();
-            extractYouTubeForPage(canonical, false);
+            runOnUiThread(() -> new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                if (!isFinishing() && !isDestroyed() && canonical.equals(activeYouTubeWatchUrl)) {
+                    extractYouTubeForPage(canonical, false);
+                }
+            }, 650L));
         }
 
         @JavascriptInterface
@@ -4810,7 +4821,7 @@ public class BrowserActivity extends Activity {
         // Reuse the user's existing YouTube WebView session when they have signed in.
         // CookieManager returns only this app's WebView cookies; the extractor keeps
         // the snapshot in-memory for this request and restricts it to youtube.com hosts.
-        String youtubeSessionCookies = CookieManager.getInstance().getCookie("https://www.youtube.com");
+        String youtubeSessionCookies = YoutubeDirectExtractor.getWebViewSessionCookies();
         Log.i(TAG, "YouTube extraction session cookies available="
                 + (youtubeSessionCookies != null && !youtubeSessionCookies.trim().isEmpty()));
         YoutubeDirectExtractor.extractAvailableQualities(pageUrl, youtubeSessionCookies,
