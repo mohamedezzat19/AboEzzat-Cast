@@ -392,7 +392,10 @@ public class ShareActivity extends Activity {
                 || host.equals("youtu.be") || host.equals("youtube-nocookie.com")
                 || host.endsWith(".youtube-nocookie.com")) {
 
-            YoutubeDirectExtractor.extract(url, new YoutubeDirectExtractor.Callback() {
+            // A shared URL does not carry the official YouTube app's login session.
+            // Reuse only the YouTube session already held by AboAdam Cast's WebView.
+            YoutubeDirectExtractor.extract(url, YoutubeDirectExtractor.getWebViewSessionCookies(),
+                    new YoutubeDirectExtractor.Callback() {
                 // Keep compatibility with the extractor's required four-argument
                 // callback. The five-argument overload below carries the exact UA.
                 @Override public void onSuccess(String videoUrl, String audioUrl, String title,
