@@ -111,11 +111,51 @@ jobs:
 
           echo "Signing certificate matches the latest published Cast release."
 
+      - name: Generate verified update manifest
+        shell: bash
+        env:
+          VERSION_NAME: 1.0.${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/release/app-release.apk"
+          test -s "$APK"
+          BUILD_TOOLS="$ANDROID_HOME/build-tools/$(ls -1 "$ANDROID_HOME/build-tools" | sort -V | tail -n 1)"
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK" > "$RUNNER_TEMP/apk-signature.txt"
+          SIGNER_SHA256="$(sed -n 's/.*certificate SHA-256 digest: *//p' "$RUNNER_TEMP/apk-signature.txt" | head -n 1 | tr -d ':' | tr '[:upper:]' '[:lower:]')"
+          APK_SHA256="$(sha256sum "$APK" | awk '{print $1}')"
+          APK_SIZE="$(stat -c '%s' "$APK")"
+          export SIGNER_SHA256 APK_SHA256 APK_SIZE
+          test "${#SIGNER_SHA256}" -eq 64
+          test "${#APK_SHA256}" -eq 64
+          python3 - <<'PY'
+          import json, os
+          manifest = {
+              "schema": 1,
+              "appId": "cast",
+              "packageName": "com.aboezzat.share.legacy",
+              "versionCode": int(os.environ["GITHUB_RUN_NUMBER"]),
+              "versionName": os.environ["VERSION_NAME"],
+              "signerSha256": os.environ["SIGNER_SHA256"],
+              "assets": {
+                  "app-release.apk": {
+                      "name": "app-release.apk",
+                      "sha256": os.environ["APK_SHA256"],
+                      "sizeBytes": int(os.environ["APK_SIZE"])
+                  }
+              }
+          }
+          with open("update.json", "w", encoding="utf-8") as f:
+              json.dump(manifest, f, ensure_ascii=False, indent=2)
+              f.write("\n")
+          PY
+
       - name: Upload Signed Release APK
         uses: actions/upload-artifact@v4
         with:
           name: AboEzzat-Cast-release-${{ github.run_number }}
-          path: app/build/outputs/apk/release/app-release.apk
+          path: |
+            app/build/outputs/apk/release/app-release.apk
+            update.json
           if-no-files-found: error
           retention-days: 30
 
@@ -125,6 +165,8 @@ jobs:
         with:
           tag_name: cast-build-${{ github.run_number }}
           name: AboEzzat Cast Release ${{ github.run_number }}
-          body: "versionCode: ${{ github.run_number }}\\nSigned AboEzzat Cast APK for in-app updates."
-          files: app/build/outputs/apk/release/app-release.apk
+          body: "1.0.${{ github.run_number }}\\n\\nSigned AboAdam Cast APK."
+          files: |
+            app/build/outputs/apk/release/app-release.apk
+            update.json
           generate_release_notes: true
