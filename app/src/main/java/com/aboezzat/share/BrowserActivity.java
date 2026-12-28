@@ -2258,7 +2258,7 @@ public class BrowserActivity extends Activity {
                 "var vs=[].slice.call(d.querySelectorAll('video'));" +
                 "var active=vs.filter(function(v){return !v.paused&&!v.ended&&v.readyState>=2&&visible(v);});" +
                 "active.sort(function(a,b){return area(b)-area(a);});" +
-                "if(active.length){var v=active[0],u=v.currentSrc||v.src||v.getAttribute('src')||'';if(/^https?:/i.test(u)){" +
+                "if(active.length){var v=active[0],u=v.currentSrc||v.src||v.getAttribute('src')||'';{" +
                 "var title=d.title||document.title||'فيديو قيد التشغيل',poster=v.poster||'';var state=w.__aboGenericActiveState;" +
                 "var key=isTop?(u+'|'+vs.indexOf(v)):((w.location.href||'')+'|'+u+'|'+vs.indexOf(v));" +
                 "if(!state||state.key!==key){state={key:key,since:(w.performance&&w.performance.now?w.performance.now():0)-1800,seen:{}};w.__aboGenericActiveState=state;" +
