@@ -63,7 +63,7 @@ public final class AppUpdater {
                             || release.optBoolean("prerelease", false)) continue;
 
                     java.util.regex.Matcher m = java.util.regex.Pattern
-                            .compile("versionCode\\s*:\\s*(\\d+)")
+                            .compile("(?:versionCode\\s*:\\s*|\\b1\\.0\\.)(\\d+)")
                             .matcher(release.optString("body", ""));
                     if (!m.find()) continue;
                     long candidateVersion;
