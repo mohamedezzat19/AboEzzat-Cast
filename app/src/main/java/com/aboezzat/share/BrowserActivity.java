@@ -4641,7 +4641,11 @@ public class BrowserActivity extends Activity {
         else if (tiktokSourcePage != null) payload.put("sourceUrl", tiktokSourcePage);
         else if (isXPageUrl(activePageUrl)) {
             // Keep the original X post alongside its signed video.twimg.com HLS URL.
-            // Receiver can retain provider context and include the source post in diagnostics.
+            payload.put("sourceUrl", activePageUrl);
+        } else if (isValidCapturedHttpUrl(activePageUrl)
+                && !activePageUrl.equalsIgnoreCase(videoUrl)) {
+            // If a temporary CDN URL expires before Receiver starts playback,
+            // Receiver can retry extraction from the original page exactly once.
             payload.put("sourceUrl", activePageUrl);
         }
         payload.put("headers", headers);
@@ -5155,7 +5159,8 @@ public class BrowserActivity extends Activity {
                 // Keep the original source page for providers whose extracted CDN
                 // URLs need page context (notably YouTube fallback and TikTok refresh).
                 String sourcePage = getCurrentYouTubePageUrl();
-                if (sourcePage == null && isTikTokPageUrl(activePageUrl)) {
+                if (sourcePage == null && isValidCapturedHttpUrl(activePageUrl)
+                        && !activePageUrl.equalsIgnoreCase(mediaUrl)) {
                     sourcePage = activePageUrl;
                 }
                 item.put("sourceUrl", sourcePage == null ? mediaUrl : sourcePage);
