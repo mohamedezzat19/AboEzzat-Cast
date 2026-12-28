@@ -202,6 +202,9 @@ public class BrowserActivity extends Activity {
     private volatile String youtubeExtractionInProgressFor = "";
     private volatile String youtubeExtractedFor = "";
     private volatile String youtubeCastPendingFor = "";
+    // Prevent a stalled extractor request from permanently blocking the current YouTube page.
+    private volatile long youtubeExtractionGeneration = 0L;
+    private volatile long youtubeExtractionStartedAtMs = 0L;
 
     private boolean isDramaLivePage(String url) {
         if (url == null || url.isEmpty()) return false;
@@ -1731,6 +1734,8 @@ public class BrowserActivity extends Activity {
                         youtubeExtractionInProgressFor = "";
                         youtubeExtractedFor = "";
                         youtubeCastPendingFor = "";
+                        youtubeExtractionStartedAtMs = 0L;
+                        youtubeExtractionGeneration++;
                     }
                 }
                 if (loadedUrl != null && hiddenSocialCapture
@@ -2354,6 +2359,8 @@ public class BrowserActivity extends Activity {
                 youtubeExtractionInProgressFor = "";
                 youtubeExtractedFor = "";
                 youtubeCastPendingFor = "";
+                youtubeExtractionStartedAtMs = 0L;
+                youtubeExtractionGeneration++;
             }
             clearCapturedMedia();
             runOnUiThread(() -> new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
@@ -4474,7 +4481,9 @@ public class BrowserActivity extends Activity {
                     if (which == 0) {
                         mergeAndCastToTv();
                     } else if (which == 1) {
-                        castToTv(media.url, null, media.requestHeaders, media.maxVideoHeight);
+                        String youtubePage = getCurrentYouTubePageUrl();
+                        if (youtubePage != null) extractYouTubeForPage(youtubePage, true);
+                        else castToTv(media.url, null, media.requestHeaders, media.maxVideoHeight);
                     } else if (which == 2) {
                         // This row action must download this exact media URL.
                         // The bulk-download button below is the only action that
@@ -4625,22 +4634,9 @@ public class BrowserActivity extends Activity {
         // Always use NewPipe's verified video+audio pair for the current watch page;
         // never merge arbitrary checked rows from the same page.
         if (youtubePage != null) {
-            CapturedMedia selectedQuality = null;
-            synchronized (capturedList) {
-                for (CapturedMedia item : capturedList) {
-                    if (item.mediaType == 1 && item.isSelected
-                            && !isBlockedAdUrl(item.url)) {
-                        selectedQuality = item;
-                        break;
-                    }
-                }
-            }
-            if (selectedQuality != null) {
-                castToTv(selectedQuality.url, selectedQuality.pairedAudioUrl,
-                        selectedQuality.requestHeaders, selectedQuality.maxVideoHeight);
-            } else {
-                extractYouTubeForPage(youtubePage, true);
-            }
+            // Cached YouTube URLs can expire while the video is paused or the app
+            // sits in the background. Resolve a fresh signed URL pair for every send.
+            extractYouTubeForPage(youtubePage, true);
             return;
         }
         String videoTrackUrl = "";
@@ -4789,66 +4785,57 @@ public class BrowserActivity extends Activity {
 
     private void extractYouTubeForPage(String pageUrl, boolean castAfterExtraction) {
         if (!isYouTubePageUrl(pageUrl)) return;
+        final long requestGeneration;
         synchronized (this) {
             if (castAfterExtraction) {
                 youtubeCastPendingFor = pageUrl;
-                // YouTube media URLs are signed and short-lived; refresh them on every cast request.
-                if (pageUrl.equals(youtubeExtractedFor)) youtubeExtractedFor = "";
+                // YouTube media URLs are signed and short-lived. Never reuse a cached
+                // googlevideo URL for a new Cast action; resolve a fresh pair instead.
+                youtubeExtractedFor = "";
             }
-            if (pageUrl.equals(youtubeExtractedFor)) {
-                if (castAfterExtraction) {
-                    String video = null, audio = null;
-                    synchronized (capturedList) {
-                        for (CapturedMedia item : capturedList) {
-                            if (item.mediaType == 1 && video == null) {
-                                // Quality options are stored highest-first; use the best
-                                // available rendition as the default when casting directly.
-                                video = item.url;
-                                audio = item.pairedAudioUrl;
-                            } else if (item.mediaType == 2 && audio == null) {
-                                // Compatibility with older captures.
-                                audio = item.url;
-                            }
-                        }
-                    }
-                    if (video != null) castToTv(video, audio);
-                }
-                return;
+            if (pageUrl.equals(youtubeExtractedFor)) return;
+            if (pageUrl.equals(youtubeExtractionInProgressFor)) {
+                long elapsed = System.currentTimeMillis() - youtubeExtractionStartedAtMs;
+                if (elapsed < 45000L) return;
+                Log.w(TAG, "YouTube extraction watchdog expired; retrying current page");
+                youtubeExtractionInProgressFor = "";
             }
-            if (pageUrl.equals(youtubeExtractionInProgressFor)) return;
             youtubeExtractionInProgressFor = pageUrl;
+            youtubeExtractionStartedAtMs = System.currentTimeMillis();
+            requestGeneration = ++youtubeExtractionGeneration;
         }
-        // Reuse the user's existing YouTube WebView session when they have signed in.
-        // CookieManager returns only this app's WebView cookies; the extractor keeps
-        // the snapshot in-memory for this request and restricts it to youtube.com hosts.
+
+        // Reuse the user's existing YouTube WebView session. Cookies remain in
+        // memory for this extraction only and are never written to diagnostics.
         String youtubeSessionCookies = YoutubeDirectExtractor.getWebViewSessionCookies();
-        Log.i(TAG, "YouTube extraction session cookies available="
+        Log.i(TAG, "YouTube extraction started; session cookies available="
                 + (youtubeSessionCookies != null && !youtubeSessionCookies.trim().isEmpty()));
         YoutubeDirectExtractor.extractAvailableQualities(pageUrl, youtubeSessionCookies,
                 new YoutubeDirectExtractor.QualityCallback() {
             @Override public void onSuccess(List<YoutubeDirectExtractor.QualityOption> options) {
+                if (options == null || options.isEmpty()) {
+                    onError("لم تتوفر جودات قابلة للتشغيل");
+                    return;
+                }
                 boolean shouldCast;
                 synchronized (BrowserActivity.this) {
-                    // Ignore a slow result if the user has already opened another video.
-                    if (!pageUrl.equals(activeYouTubeWatchUrl)) {
-                        if (pageUrl.equals(youtubeExtractionInProgressFor)) youtubeExtractionInProgressFor = "";
-                        return;
-                    }
-                    if (pageUrl.equals(youtubeExtractionInProgressFor)) youtubeExtractionInProgressFor = "";
+                    // Ignore timed-out, superseded, or previous-page results.
+                    if (requestGeneration != youtubeExtractionGeneration
+                            || !pageUrl.equals(activeYouTubeWatchUrl)) return;
+                    youtubeExtractionInProgressFor = "";
+                    youtubeExtractionStartedAtMs = 0L;
                     youtubeExtractedFor = pageUrl;
                     shouldCast = pageUrl.equals(youtubeCastPendingFor);
                     if (shouldCast) youtubeCastPendingFor = "";
                     activePlaybackKey = "youtube:" + pageUrl;
                 }
-                if (options == null || options.isEmpty()) {
-                    onError("لم تتوفر جودات قابلة للتشغيل");
-                    return;
-                }
+
                 String poster = lastDiscoveredPoster;
                 clearCapturedMedia();
                 String safeTitle = options.get(0).title == null
                         || options.get(0).title.trim().isEmpty()
                         ? "YouTube video" : options.get(0).title.trim();
+                int added = 0;
                 synchronized (capturedList) {
                     for (int i = 0; i < options.size(); i++) {
                         YoutubeDirectExtractor.QualityOption option = options.get(i);
@@ -4856,11 +4843,19 @@ public class BrowserActivity extends Activity {
                         CapturedMedia media = new CapturedMedia(option.videoUrl, safeTitle,
                                 "🎬 YouTube " + option.quality, poster, 1);
                         media.pairedAudioUrl = option.audioUrl;
-                        // Keep the highest available quality selected by default.
-                        media.isSelected = i == 0;
+                        media.isSelected = added == 0;
                         capturedList.add(media);
+                        added++;
                         if (poster != null && !poster.isEmpty()) loadThumbnailAsync(media);
                     }
+                }
+                if (added == 0) {
+                    synchronized (BrowserActivity.this) { youtubeExtractedFor = ""; }
+                    if (shouldCast) {
+                        synchronized (BrowserActivity.this) { youtubeCastPendingFor = pageUrl; }
+                    }
+                    onError("لم يرجع مستخرج YouTube أي رابط فيديو صالح");
+                    return;
                 }
                 runOnUiThread(() -> {
                     if (btnCast != null && !capturedList.isEmpty()) {
@@ -4871,41 +4866,28 @@ public class BrowserActivity extends Activity {
                 YoutubeDirectExtractor.QualityOption preferred = options.get(0);
                 if (shouldCast) castToTv(preferred.videoUrl, preferred.audioUrl);
                 runOnUiThread(() -> Toast.makeText(BrowserActivity.this,
-                        "تم استخراج " + options.size() + " جودة متاحة من YouTube",
+                        "تم تحديث روابط YouTube واستخراج " + added + " جودة",
                         Toast.LENGTH_SHORT).show());
             }
 
             @Override public void onError(String reason) {
                 boolean shouldReport;
                 synchronized (BrowserActivity.this) {
-                    // A failure for an older page must never replace/cast over the new video.
-                    if (!pageUrl.equals(activeYouTubeWatchUrl)) {
-                        if (pageUrl.equals(youtubeExtractionInProgressFor)) youtubeExtractionInProgressFor = "";
-                        if (pageUrl.equals(youtubeCastPendingFor)) youtubeCastPendingFor = "";
-                        return;
-                    }
-                    if (pageUrl.equals(youtubeExtractionInProgressFor)) youtubeExtractionInProgressFor = "";
+                    if (requestGeneration != youtubeExtractionGeneration
+                            || !pageUrl.equals(activeYouTubeWatchUrl)) return;
+                    youtubeExtractionInProgressFor = "";
+                    youtubeExtractionStartedAtMs = 0L;
+                    youtubeExtractedFor = "";
                     shouldReport = castAfterExtraction || pageUrl.equals(youtubeCastPendingFor);
                     if (pageUrl.equals(youtubeCastPendingFor)) youtubeCastPendingFor = "";
                 }
-
-                // Persist every current-page YouTube extraction failure, including automatic
-                // playlist/item preparation failures. Previously only the visible cast-error
-                // path showed a toast, so failures could disappear from the main diagnostics.
                 DownloadDiagnostics.recordExtraction(BrowserActivity.this, pageUrl,
                         reason == null || reason.trim().isEmpty()
                                 ? "سبب غير محدد أثناء تجهيز رابط YouTube" : reason);
-
                 if (!shouldReport) return;
-
-                // Do not send potentially stale/mismatched captured googlevideo tracks.
-                // If sender-side direct extraction fails, send the original YouTube page
-                // to Receiver; its YouTube-only path opens SmartTube without an app chooser.
-                runOnUiThread(() -> {
-                    Toast.makeText(BrowserActivity.this,
-                            "تعذر استخراج رابط فيديو أو بث مباشر قابل للتشغيل (" + reason + "). لم يتم إرسال صفحة YouTube إلى الشاشة.",
-                            Toast.LENGTH_LONG).show();
-                });
+                runOnUiThread(() -> Toast.makeText(BrowserActivity.this,
+                        "تعذر تحديث رابط YouTube (" + reason + "). جرّب الإرسال مرة أخرى.",
+                        Toast.LENGTH_LONG).show());
             }
         });
     }
