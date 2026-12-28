@@ -4836,6 +4836,7 @@ public class BrowserActivity extends Activity {
                         || options.get(0).title.trim().isEmpty()
                         ? "YouTube video" : options.get(0).title.trim();
                 int added = 0;
+                YoutubeDirectExtractor.QualityOption preferred = null;
                 synchronized (capturedList) {
                     for (int i = 0; i < options.size(); i++) {
                         YoutubeDirectExtractor.QualityOption option = options.get(i);
@@ -4845,6 +4846,7 @@ public class BrowserActivity extends Activity {
                         media.pairedAudioUrl = option.audioUrl;
                         media.isSelected = added == 0;
                         capturedList.add(media);
+                        if (preferred == null) preferred = option;
                         added++;
                         if (poster != null && !poster.isEmpty()) loadThumbnailAsync(media);
                     }
@@ -4857,16 +4859,19 @@ public class BrowserActivity extends Activity {
                     onError("لم يرجع مستخرج YouTube أي رابط فيديو صالح");
                     return;
                 }
+                final int capturedCount = added;
+                final YoutubeDirectExtractor.QualityOption preferredQuality = preferred;
                 runOnUiThread(() -> {
                     if (btnCast != null && !capturedList.isEmpty()) {
                         btnCast.setVisibility(View.VISIBLE);
                         btnCast.setText("📺 " + capturedList.size());
                     }
                 });
-                YoutubeDirectExtractor.QualityOption preferred = options.get(0);
-                if (shouldCast) castToTv(preferred.videoUrl, preferred.audioUrl);
+                if (shouldCast && preferredQuality != null) {
+                    castToTv(preferredQuality.videoUrl, preferredQuality.audioUrl);
+                }
                 runOnUiThread(() -> Toast.makeText(BrowserActivity.this,
-                        "تم تحديث روابط YouTube واستخراج " + added + " جودة",
+                        "تم تحديث روابط YouTube واستخراج " + capturedCount + " جودة",
                         Toast.LENGTH_SHORT).show());
             }
 
