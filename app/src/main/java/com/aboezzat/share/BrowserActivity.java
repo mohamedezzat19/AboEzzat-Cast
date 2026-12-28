@@ -205,6 +205,10 @@ public class BrowserActivity extends Activity {
     // Prevent a stalled extractor request from permanently blocking the current YouTube page.
     private volatile long youtubeExtractionGeneration = 0L;
     private volatile long youtubeExtractionStartedAtMs = 0L;
+    // Preserve valid captures across brief pauses, buffering and player transitions.
+    private final android.os.Handler captureStateHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private Runnable pendingPlaybackStopRunnable;
+    private volatile String pendingPlaybackStopKey = "";
 
     private boolean isDramaLivePage(String url) {
         if (url == null || url.isEmpty()) return false;
@@ -1722,6 +1726,9 @@ public class BrowserActivity extends Activity {
                 }
                 navigationStartedAt.put(view, System.currentTimeMillis());
                 if (view == activeWebView) {
+                    captureStateHandler.removeCallbacks(pendingPlaybackStopRunnable);
+                    pendingPlaybackStopRunnable = null;
+                    pendingPlaybackStopKey = "";
                     activePageUrl = loadedUrl == null ? "" : loadedUrl;
                     genericNetworkManifestHost = "";
                     String nextYouTubePage = canonicalYouTubeWatchUrl(loadedUrl);
@@ -2400,6 +2407,9 @@ public class BrowserActivity extends Activity {
             if (title != null && title.length() > 160) title = title.substring(0, 160);
             if (posterUrl != null && !isValidCapturedHttpUrl(posterUrl)) posterUrl = "";
             String youtubePage = getCurrentYouTubePageUrl();
+            captureStateHandler.removeCallbacks(pendingPlaybackStopRunnable);
+            pendingPlaybackStopRunnable = null;
+            pendingPlaybackStopKey = "";
             synchronized (BrowserActivity.this) {
                 String previousPlaybackKey = activePlaybackKey;
                 if (youtubePage != null) {
@@ -2437,14 +2447,24 @@ public class BrowserActivity extends Activity {
 
         @JavascriptInterface
         public void onActivePlaybackStopped(String key) {
-            // YouTube LIVE can briefly pause while its HLS/DASH playlist refreshes.
-            // Keep the last verified stream visible until the watch page itself changes.
-            if (getCurrentYouTubePageUrl() != null) return;
+            // A pause, short buffer, or player quality transition is not a new page.
+            // Keep the verified URL and its request headers for a 30-second grace period.
+            if (getCurrentYouTubePageUrl() != null || key == null || key.isEmpty()) return;
             synchronized (BrowserActivity.this) {
-                if (key != null && key.equals(activePlaybackKey)) {
-                    activePlaybackKey = "";
-                    clearCapturedMedia();
-                }
+                if (!key.equals(activePlaybackKey)) return;
+                if (key.equals(pendingPlaybackStopKey) && pendingPlaybackStopRunnable != null) return;
+                captureStateHandler.removeCallbacks(pendingPlaybackStopRunnable);
+                pendingPlaybackStopKey = key;
+                pendingPlaybackStopRunnable = () -> {
+                    synchronized (BrowserActivity.this) {
+                        if (!key.equals(activePlaybackKey) || !key.equals(pendingPlaybackStopKey)) return;
+                        activePlaybackKey = "";
+                        pendingPlaybackStopKey = "";
+                        pendingPlaybackStopRunnable = null;
+                        clearCapturedMedia();
+                    }
+                };
+                captureStateHandler.postDelayed(pendingPlaybackStopRunnable, 30000L);
             }
         }
 
@@ -3620,6 +3640,9 @@ public class BrowserActivity extends Activity {
     private void switchToTab(int index) {
         if (index < 0 || index >= tabList.size()) return;
         if (currentTabIndex != index) {
+            captureStateHandler.removeCallbacks(pendingPlaybackStopRunnable);
+            pendingPlaybackStopRunnable = null;
+            pendingPlaybackStopKey = "";
             activePlaybackKey = "";
             clearCapturedMedia();
         }
@@ -5710,6 +5733,8 @@ public class BrowserActivity extends Activity {
             pendingGeolocationOrigin = "";
         }
         if (hiddenSocialAutoCastRunnable != null) hiddenSocialHandler.removeCallbacks(hiddenSocialAutoCastRunnable);
+        captureStateHandler.removeCallbacks(pendingPlaybackStopRunnable);
+        pendingPlaybackStopRunnable = null;
         if (customView != null) hideHtml5FullScreen();
         for (WebView tab : new ArrayList<>(tabList)) {
             if (tab == null) continue;
