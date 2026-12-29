@@ -441,7 +441,7 @@ public class ShareActivity extends Activity {
         if (isTikTokLiveUrl(url)) {
             // Capture LIVE in the background and send its stable CDN URL directly.
             tikTokLiveSourceUrl = url;
-            startTikTokLiveLegacySniffer(url);
+            startPlatformSniffer(url, "tiktok_live", 45000L, false);
             return;
         }
 
@@ -594,7 +594,7 @@ public class ShareActivity extends Activity {
                 mainHandler.post(() -> {
                     if (isTikTokLiveUrl(resolvedUrl)) {
                         tikTokLiveSourceUrl = resolvedUrl;
-                        startTikTokLiveLegacySniffer(resolvedUrl);
+                        startPlatformSniffer(resolvedUrl, "tiktok_live", 45000L, false);
                     } else {
                         // Ordinary TikTok posts retain their original Tikwm route.
                         handleTikTok(shortUrl);
