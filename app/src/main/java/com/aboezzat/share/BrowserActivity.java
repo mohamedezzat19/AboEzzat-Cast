@@ -645,18 +645,30 @@ public class BrowserActivity extends Activity {
         return "Mozilla/5.0 (Linux; Android 14; Mobile; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.6478.122 Mobile Safari/537.36";
     }
 
-    // TikTok pages must honor the same browser-wide choice as every other
-    // ordinary browser page; TikTok LIVE capture uses its separate preference.
-    private String getTikTokCompatibleUserAgent() {
-        return getConfiguredUserAgent();
+    // TikTok VOD follows the ordinary browser identity. TikTok LIVE is isolated
+    // and always uses its own preference, regardless of the browser-wide setting.
+    private String getTikTokLiveUserAgent() {
+        SharedPreferences prefs = getSharedPreferences("AboEzzatSharePrefs", MODE_PRIVATE);
+        String configured = prefs.getString("tiktok_live_user_agent", "").trim();
+        if (!configured.isEmpty()) return configured;
+        String systemDefault = WebSettings.getDefaultUserAgent(this);
+        return systemDefault == null || systemDefault.trim().isEmpty()
+                ? "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Mobile Safari/537.36"
+                : systemDefault.replaceAll(";\\s*wv", "").replace("Version/4.0 ", "").trim();
     }
 
-    // Apply a newly selected browser identity immediately to the active tab.
+    private String getTikTokCompatibleUserAgent(String pageUrl) {
+        return isTikTokLivePage(pageUrl) ? getTikTokLiveUserAgent() : getConfiguredUserAgent();
+    }
+
+    // Changing the normal browser UA must never overwrite the active LIVE identity.
     private void applyConfiguredUserAgentToCurrentPage() {
         WebView current = getCurrentWebView();
         if (current == null) return;
-        current.getSettings().setUserAgentString(getConfiguredUserAgent());
         String pageUrl = current.getUrl();
+        String userAgent = isTikTokLivePage(pageUrl)
+                ? getTikTokLiveUserAgent() : getConfiguredUserAgent();
+        current.getSettings().setUserAgentString(userAgent);
         if (pageUrl != null && pageUrl.startsWith("http")) current.reload();
     }
 
@@ -1207,6 +1219,10 @@ public class BrowserActivity extends Activity {
             settings.setUseWideViewPort(true);
             settings.setLoadWithOverviewMode(false);
             Log.d(TAG, "Instagram/Threads hidden capture using desktop UA: " + settings.getUserAgentString());
+        } else if (isTikTokLivePage(url)) {
+            settings.setUserAgentString(getTikTokLiveUserAgent());
+        } else if (isTikTokPageUrl(url)) {
+            settings.setUserAgentString(getConfiguredUserAgent());
         } else {
             settings.setUserAgentString(getConfiguredUserAgent());
         }
@@ -1415,7 +1431,7 @@ public class BrowserActivity extends Activity {
                     // Apply the Android TikTok UA before the first network request.
                     // Returning false here can let WebView start navigation with the
                     // previous browser-wide (possibly desktop) identity.
-                    view.getSettings().setUserAgentString(getTikTokCompatibleUserAgent());
+                    view.getSettings().setUserAgentString(getTikTokCompatibleUserAgent(targetUrl));
                     view.loadUrl(targetUrl);
                     return true;
                 }
@@ -1452,7 +1468,7 @@ public class BrowserActivity extends Activity {
                     return true;
                 }
                 if (view != null && isTikTokPageUrl(targetUrl)) {
-                    view.getSettings().setUserAgentString(getTikTokCompatibleUserAgent());
+                    view.getSettings().setUserAgentString(getTikTokCompatibleUserAgent(targetUrl));
                     view.loadUrl(targetUrl);
                     return true;
                 }
@@ -1751,7 +1767,7 @@ public class BrowserActivity extends Activity {
                     view.getSettings().setUseWideViewPort(true);
                     view.getSettings().setLoadWithOverviewMode(false);
                 } else if (loadedUrl != null && isTikTokPageUrl(loadedUrl)) {
-                    view.getSettings().setUserAgentString(getTikTokCompatibleUserAgent());
+                    view.getSettings().setUserAgentString(getTikTokCompatibleUserAgent(loadedUrl));
                 } else if (loadedUrl != null && isYouTubePageUrl(loadedUrl)) {
                     // Use the actual system WebView Chromium version on YouTube;
                     // the old hard-coded Chrome 126 UA can trigger unsupported-player behavior.
@@ -3798,7 +3814,7 @@ public class BrowserActivity extends Activity {
             current.getSettings().setUserAgentString(getInstagramDesktopUserAgent());
         } else if (isTikTokPageUrl(target)) {
             current.getSettings().setSupportMultipleWindows(false);
-            current.getSettings().setUserAgentString(getTikTokCompatibleUserAgent());
+            current.getSettings().setUserAgentString(getTikTokCompatibleUserAgent(target));
         } else if (isQFilmUrl(target)) {
             current.getSettings().setSupportMultipleWindows(false);
             current.getSettings().setUserAgentString(getQFilmCompatibleUserAgent());
