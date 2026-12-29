@@ -5405,21 +5405,39 @@ public class BrowserActivity extends Activity {
 
     private List<CapturedMedia> parseFgM3u(String content) {
         List<CapturedMedia> result = new ArrayList<>();
-        if (content == null || !content.trim().startsWith("#EXTM3U")) return result;
-        String[] lines = content.replace("\\r", "").split("\\n");
+        if (content == null) return result;
+        String normalized = content.replace("\uFEFF", "").replace("\r\n", "\n").replace('\r', '\n').trim();
+        if (!normalized.regionMatches(true, 0, "#EXTM3U", 0, 7)) return result;
+
         String title = "قناة FG";
         String poster = "";
-        for (int i = 0; i < lines.length; i++) {
-            String line = lines[i].trim();
-            if (line.startsWith("#EXTINF")) {
+        String group = "";
+        java.util.regex.Pattern logoPattern = java.util.regex.Pattern.compile(
+                "(?i)(?:tvg-logo|logo)\\s*=\\s*[\"']([^\"']+)[\"']");
+        java.util.regex.Pattern groupPattern = java.util.regex.Pattern.compile(
+                "(?i)group-title\\s*=\\s*[\"']([^\"']+)[\"']");
+        for (String rawLine : normalized.split("\n")) {
+            String line = rawLine.trim();
+            if (line.isEmpty()) continue;
+            if (line.regionMatches(true, 0, "#EXTINF:", 0, 8)) {
                 int comma = line.lastIndexOf(',');
-                title = comma >= 0 && comma + 1 < line.length() ? line.substring(comma + 1).trim() : "قناة FG";
-                poster = "";
-            } else if (!line.isEmpty() && !line.startsWith("#")
-                    && (line.startsWith("http://") || line.startsWith("https://"))) {
-                result.add(new CapturedMedia(line, title, "FG / M3U", poster, 1));
+                title = comma >= 0 && comma + 1 < line.length()
+                        ? line.substring(comma + 1).trim() : "قناة FG";
+                java.util.regex.Matcher logo = logoPattern.matcher(line);
+                poster = logo.find() ? logo.group(1).trim() : "";
+                java.util.regex.Matcher groupMatcher = groupPattern.matcher(line);
+                group = groupMatcher.find() ? groupMatcher.group(1).trim() : "";
+            } else if (line.regionMatches(true, 0, "#EXTGRP:", 0, 8)) {
+                group = line.substring(8).trim();
+            } else if (!line.startsWith("#")
+                    && (line.regionMatches(true, 0, "http://", 0, 7)
+                    || line.regionMatches(true, 0, "https://", 0, 8))) {
+                String displayTitle = title;
+                if (!group.isEmpty()) displayTitle = group + " • " + title;
+                result.add(new CapturedMedia(line, displayTitle, "FG / M3U", poster, 1));
                 title = "قناة FG";
                 poster = "";
+                group = "";
             }
         }
         return result;
