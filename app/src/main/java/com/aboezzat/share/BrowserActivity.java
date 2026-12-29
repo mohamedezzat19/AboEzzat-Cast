@@ -661,6 +661,15 @@ public class BrowserActivity extends Activity {
         return isTikTokLivePage(pageUrl) ? getTikTokLiveUserAgent() : getConfiguredUserAgent();
     }
 
+    private void applyTikTokLiveUserAgentToCurrentPage() {
+        WebView current = getCurrentWebView();
+        if (current == null) return;
+        String pageUrl = current.getUrl();
+        if (!isTikTokLivePage(pageUrl)) return;
+        current.getSettings().setUserAgentString(getTikTokLiveUserAgent());
+        current.reload();
+    }
+
     // Changing the normal browser UA must never overwrite the active LIVE identity.
     private void applyConfiguredUserAgentToCurrentPage() {
         WebView current = getCurrentWebView();
@@ -776,10 +785,12 @@ public class BrowserActivity extends Activity {
                                     }
                                     prefs.edit().putString("tiktok_live_user_agent_custom", custom)
                                             .putString("tiktok_live_user_agent", custom).apply();
+                                    applyTikTokLiveUserAgentToCurrentPage();
                                     Toast.makeText(this, "تم حفظ User-Agent الخاص بـ TikTok LIVE", Toast.LENGTH_SHORT).show();
                                 }).show();
                     } else {
                         prefs.edit().putString("tiktok_live_user_agent", values[which]).apply();
+                        applyTikTokLiveUserAgentToCurrentPage();
                         dialog.dismiss();
                         Toast.makeText(this, "تم حفظ وكيل TikTok LIVE: " + labels[which], Toast.LENGTH_SHORT).show();
                     }
