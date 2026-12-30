@@ -5334,11 +5334,20 @@ private void showManualIpDialog() {
         // Facebook, YouTube and regular TikTok links go straight to Receiver.
         // Keep browser handling only for sites/links that need page-side extraction.
         boolean isBrowserRequired = isInstagram || isThreads || isTikTokLive;
+        boolean showHiddenBrowser = getSharedPreferences("AboEzzatSharePrefs", MODE_PRIVATE)
+                .getBoolean("show_hidden_browser", false);
 
-        if (isBrowserRequired) {
+        // Diagnostic visibility mode must intercept the original share before the
+        // direct-to-Receiver shortcut. Otherwise YouTube never creates a WebView,
+        // so there is no hidden browser window to reveal or inspect.
+        if (showHiddenBrowser || isBrowserRequired) {
             Intent browserIntent = new Intent(this, BrowserActivity.class);
             browserIntent.setAction(Intent.ACTION_VIEW);
             browserIntent.setData(Uri.parse(url));
+            if (showHiddenBrowser) {
+                browserIntent.putExtra("hidden_social_capture", true);
+                browserIntent.putExtra("hidden_social_debug", true);
+            }
             startActivity(browserIntent);
             finish();
         } else {
