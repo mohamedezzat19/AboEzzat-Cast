@@ -4846,10 +4846,10 @@ public class BrowserActivity extends Activity {
         // [publish-release] When a shared link is deliberately routed through the visible hidden-
         // browser diagnostic window, resolve YouTube inside that WebView session
         // and continue to Cast automatically after a successful extraction.
-        castAfterExtraction = castAfterExtraction || hiddenSocialCapture;
+        final boolean requestCastAfterExtraction = castAfterExtraction || hiddenSocialCapture;
         final long requestGeneration;
         synchronized (this) {
-            if (castAfterExtraction) {
+            if (requestCastAfterExtraction) {
                 youtubeCastPendingFor = pageUrl;
                 // YouTube media URLs are signed and short-lived. Never reuse a cached
                 // googlevideo URL for a new Cast action; resolve a fresh pair instead.
@@ -4945,7 +4945,7 @@ public class BrowserActivity extends Activity {
                     youtubeExtractionInProgressFor = "";
                     youtubeExtractionStartedAtMs = 0L;
                     youtubeExtractedFor = "";
-                    shouldReport = castAfterExtraction || pageUrl.equals(youtubeCastPendingFor);
+                    shouldReport = requestCastAfterExtraction || pageUrl.equals(youtubeCastPendingFor);
                     if (pageUrl.equals(youtubeCastPendingFor)) youtubeCastPendingFor = "";
                 }
                 if (!shouldReport) {
