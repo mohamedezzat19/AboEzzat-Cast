@@ -4940,13 +4940,16 @@ public class BrowserActivity extends Activity {
                     shouldReport = castAfterExtraction || pageUrl.equals(youtubeCastPendingFor);
                     if (pageUrl.equals(youtubeCastPendingFor)) youtubeCastPendingFor = "";
                 }
-                DownloadDiagnostics.recordExtraction(BrowserActivity.this, pageUrl,
-                        reason == null || reason.trim().isEmpty()
-                                ? "سبب غير محدد أثناء تجهيز رابط YouTube" : reason);
-                if (!shouldReport) return;
-                runOnUiThread(() -> Toast.makeText(BrowserActivity.this,
-                        "تعذر تحديث رابط YouTube (" + reason + "). جرّب الإرسال مرة أخرى.",
-                        Toast.LENGTH_LONG).show());
+                if (!shouldReport) {
+                    DownloadDiagnostics.recordExtraction(BrowserActivity.this, pageUrl,
+                            reason == null || reason.trim().isEmpty()
+                                    ? "سبب غير محدد أثناء تجهيز رابط YouTube" : reason);
+                    return;
+                }
+                final String failureReason = reason == null || reason.trim().isEmpty()
+                        ? "سبب غير محدد أثناء تجهيز رابط YouTube" : reason;
+                runOnUiThread(() -> DownloadDiagnostics.showExtractionFailure(
+                        BrowserActivity.this, pageUrl, failureReason));
             }
         });
     }
