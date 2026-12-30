@@ -4959,7 +4959,7 @@ public class BrowserActivity extends Activity {
                         ? "سبب غير محدد أثناء تجهيز رابط YouTube" : reason;
                 DownloadDiagnostics.recordExtraction(BrowserActivity.this, pageUrl, failureReason);
                 if (hiddenSocialDebug) {
-                    // In visible diagnostic mode, never cover the page with the
+                    // [publish-release] In visible diagnostic mode, never cover the page with the
                     // immediate failure dialog: leave the WebView open so the user
                     // can inspect YouTube's actual response, sign-in/challenge page,
                     // and navigation state. The full report remains available in Settings.
