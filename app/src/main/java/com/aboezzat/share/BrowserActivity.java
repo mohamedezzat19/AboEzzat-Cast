@@ -4957,8 +4957,19 @@ public class BrowserActivity extends Activity {
                 }
                 final String failureReason = reason == null || reason.trim().isEmpty()
                         ? "سبب غير محدد أثناء تجهيز رابط YouTube" : reason;
-                runOnUiThread(() -> DownloadDiagnostics.showExtractionFailure(
-                        BrowserActivity.this, pageUrl, failureReason));
+                DownloadDiagnostics.recordExtraction(BrowserActivity.this, pageUrl, failureReason);
+                if (hiddenSocialDebug) {
+                    // In visible diagnostic mode, never cover the page with the
+                    // immediate failure dialog: leave the WebView open so the user
+                    // can inspect YouTube's actual response, sign-in/challenge page,
+                    // and navigation state. The full report remains available in Settings.
+                    runOnUiThread(() -> Toast.makeText(BrowserActivity.this,
+                            "فشل استخراج الفيديو؛ المتصفح ما زال مفتوحًا للفحص. افتح الإعدادات > تشخيص آخر خطأ.",
+                            Toast.LENGTH_LONG).show());
+                } else {
+                    runOnUiThread(() -> DownloadDiagnostics.showExtractionFailure(
+                            BrowserActivity.this, pageUrl, failureReason));
+                }
             }
         });
     }
