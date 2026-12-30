@@ -19,6 +19,8 @@ import okhttp3.OkHttpClient;
 import okhttp3.RequestBody;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -72,10 +74,56 @@ public final class YoutubeDirectExtractor {
     private static final ThreadLocal<String> extractionCookies = new ThreadLocal<>();
     // Safe per-request telemetry only; never stores or logs cookie values.
     private static final ThreadLocal<Boolean> youtubeCookieHeaderSent = new ThreadLocal<>();
+    private static final ThreadLocal<Boolean> youtubePlayerAuthHeaderSent = new ThreadLocal<>();
 
     private static String sessionDiagnostic(boolean snapshotPresent) {
         return "[YouTube session: cookie snapshot=" + (snapshotPresent ? "present" : "missing")
-                + ", cookie header attached=" + Boolean.TRUE.equals(youtubeCookieHeaderSent.get()) + "]";
+                + ", cookie header attached=" + Boolean.TRUE.equals(youtubeCookieHeaderSent.get())
+                + ", player API session auth attached="
+                + Boolean.TRUE.equals(youtubePlayerAuthHeaderSent.get()) + "]";
+    }
+
+    private static String cookieValue(String cookies, String wantedName) {
+        if (cookies == null || cookies.isEmpty()) return null;
+        for (String part : cookies.split(";")) {
+            int separator = part.indexOf('=');
+            if (separator <= 0) continue;
+            String name = part.substring(0, separator).trim();
+            if (wantedName.equals(name)) {
+                String value = part.substring(separator + 1).trim();
+                return value.isEmpty() ? null : value;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * YouTube's Innertube player API may be hosted on youtubei.googleapis.com,
+     * which is outside the .youtube.com cookie domain. Forwarding the raw browser
+     * Cookie header there is both incorrect and unsafe. Instead, use Google's
+     * documented browser-session proof header derived from the user's SAPISID
+     * cookie, scoped to the YouTube origin. The cookie and derived hash are never
+     * persisted or logged.
+     */
+    private static String buildYouTubeSessionAuthorization(String cookies) {
+        String sapisid = cookieValue(cookies, "SAPISID");
+        if (sapisid == null) sapisid = cookieValue(cookies, "__Secure-3PAPISID");
+        if (sapisid == null) sapisid = cookieValue(cookies, "__Secure-1PAPISID");
+        if (sapisid == null) return null;
+        try {
+            String timestamp = String.valueOf(System.currentTimeMillis() / 1000L);
+            String origin = "https://www.youtube.com";
+            String input = timestamp + " " + sapisid + " " + origin;
+            byte[] digest = MessageDigest.getInstance("SHA-1")
+                    .digest(input.getBytes(StandardCharsets.UTF_8));
+            StringBuilder hex = new StringBuilder(digest.length * 2);
+            for (byte value : digest) {
+                hex.append(String.format(Locale.ROOT, "%02x", value & 0xff));
+            }
+            return "SAPISIDHASH " + timestamp + "_" + hex;
+        } catch (Exception ignored) {
+            return null;
+        }
     }
 
     private YoutubeDirectExtractor() {}
@@ -106,12 +154,27 @@ public final class YoutubeDirectExtractor {
                     builder.header("User-Agent", STREAM_USER_AGENT);
                 }
                 String requestHost = Uri.parse(request.url()).getHost();
+                String normalizedHost = requestHost == null ? ""
+                        : requestHost.toLowerCase(Locale.ROOT);
                 String sessionCookies = extractionCookies.get();
-                if (requestHost != null && (requestHost.equalsIgnoreCase("youtube.com")
-                        || requestHost.toLowerCase(Locale.ROOT).endsWith(".youtube.com"))
-                        && sessionCookies != null && !sessionCookies.isEmpty()) {
+                boolean youtubeWebHost = normalizedHost.equals("youtube.com")
+                        || normalizedHost.endsWith(".youtube.com");
+                boolean youtubePlayerApiHost = normalizedHost.equals("youtubei.googleapis.com");
+                if (youtubeWebHost && sessionCookies != null && !sessionCookies.isEmpty()) {
                     builder.header("Cookie", sessionCookies);
                     youtubeCookieHeaderSent.set(true);
+                }
+                if ((youtubeWebHost || youtubePlayerApiHost)
+                        && sessionCookies != null && !sessionCookies.isEmpty()) {
+                    String authorization = buildYouTubeSessionAuthorization(sessionCookies);
+                    if (authorization != null) {
+                        builder.header("Authorization", authorization);
+                        builder.header("X-Origin", "https://www.youtube.com");
+                        builder.header("Origin", "https://www.youtube.com");
+                        builder.header("Referer", "https://www.youtube.com/");
+                        builder.header("X-Goog-AuthUser", "0");
+                        youtubePlayerAuthHeaderSent.set(true);
+                    }
                 }
                 String method = request.httpMethod();
                 if ("POST".equalsIgnoreCase(method)) {
@@ -143,7 +206,7 @@ public final class YoutubeDirectExtractor {
         final String safeCookies = sanitizeSessionCookies(youtubeCookies);
         WORKER.execute(() -> {
             youtubeCookieHeaderSent.set(false);
-            youtubeCookieHeaderSent.set(false);
+            youtubePlayerAuthHeaderSent.set(false);
             if (safeCookies != null) extractionCookies.set(safeCookies);
             try {
                 String canonicalPageUrl = normalizeYouTubePageUrl(pageUrl);
@@ -238,6 +301,7 @@ public final class YoutubeDirectExtractor {
                 extractionCookies.remove();
                 extractionUserAgent.remove();
                 youtubeCookieHeaderSent.remove();
+                youtubePlayerAuthHeaderSent.remove();
             }
         });
     }
@@ -281,6 +345,8 @@ public final class YoutubeDirectExtractor {
         if (callback == null) return;
         final String safeCookies = sanitizeSessionCookies(youtubeCookies);
         WORKER.execute(() -> {
+            youtubeCookieHeaderSent.set(false);
+            youtubePlayerAuthHeaderSent.set(false);
             if (safeCookies != null) extractionCookies.set(safeCookies);
             try {
                 String canonicalPageUrl = normalizeYouTubePageUrl(pageUrl);
@@ -356,6 +422,7 @@ public final class YoutubeDirectExtractor {
             } finally {
                 extractionCookies.remove();
                 youtubeCookieHeaderSent.remove();
+                youtubePlayerAuthHeaderSent.remove();
             }
         });
     }
