@@ -487,22 +487,24 @@ prefs = getSharedPreferences("AboEzzatSharePrefs", MODE_PRIVATE | MODE_MULTI_PRO
             closeDrawer();
             new AlertDialog.Builder(MainActivity.this, R.style.ModernDialogTheme)
                     .setTitle("إعدادات أبو عزت كاست")
-                    .setItems(new String[]{"التحقق من التحديثات", "إعداد عنوان IP الشاشة", "تفعيل الاختصار العائم عند نسخ رابط", "تشخيص آخر خطأ (شامل)", "تشخيص مشكلة الفقاعة", "إعدادات أندرويد وأذونات التطبيق", "إعداد VPN داخل التطبيق", "استهلاك البيانات"}, (dialog, which) -> {
+                    .setItems(new String[]{"إظهار المتصفح المخفي", "التحقق من التحديثات", "إعداد عنوان IP الشاشة", "تفعيل الاختصار العائم عند نسخ رابط", "تشخيص آخر خطأ (شامل)", "تشخيص مشكلة الفقاعة", "إعدادات أندرويد وأذونات التطبيق", "إعداد VPN داخل التطبيق", "استهلاك البيانات"}, (dialog, which) -> {
                         if (which == 0) {
-                            new AppUpdater(MainActivity.this).checkForUpdate(true);
+                            showHiddenBrowserVisibilitySetting();
                         } else if (which == 1) {
-                            showManualIpDialog();
+                            new AppUpdater(MainActivity.this).checkForUpdate(true);
                         } else if (which == 2) {
-                            openClipboardShortcutSetup();
+                            showManualIpDialog();
                         } else if (which == 3) {
-                            DownloadDiagnostics.showLatest(MainActivity.this);
+                            openClipboardShortcutSetup();
                         } else if (which == 4) {
-                            showClipboardShortcutDiagnostics();
+                            DownloadDiagnostics.showLatest(MainActivity.this);
                         } else if (which == 5) {
-                            openAppPermissionSettings();
+                            showClipboardShortcutDiagnostics();
                         } else if (which == 6) {
-                            startActivity(new Intent(MainActivity.this, VpnActivity.class));
+                            openAppPermissionSettings();
                         } else if (which == 7) {
+                            startActivity(new Intent(MainActivity.this, VpnActivity.class));
+                        } else if (which == 8) {
                             showDataUsageDialog();
                         }
                     })
@@ -518,6 +520,40 @@ prefs = getSharedPreferences("AboEzzatSharePrefs", MODE_PRIVATE | MODE_MULTI_PRO
     }
 
 
+
+
+    private void showHiddenBrowserVisibilitySetting() {
+        SharedPreferences prefs = getSharedPreferences("AboEzzatSharePrefs", MODE_PRIVATE);
+        android.widget.Switch toggle = new android.widget.Switch(this);
+        toggle.setText("إظهار المتصفح المخفي أثناء الالتقاط");
+        toggle.setTextSize(16);
+        toggle.setPadding(dp(8), dp(16), dp(8), dp(16));
+        toggle.setTextColor(Color.WHITE);
+        toggle.setChecked(prefs.getBoolean("show_hidden_browser", false));
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(20), dp(8), dp(20), dp(8));
+        TextView description = new TextView(this);
+        description.setText("عند التشغيل، سيظهر المتصفح الذي يفتحه كاست في الخلفية عند مشاركة رابط من YouTube أو أي تطبيق أو منصة مدعومة، لتتمكن من مشاهدة التحويل والتنقلات مباشرة. عند الإيقاف يعود للعمل المخفي كالمعتاد.");
+        description.setTextColor(Color.LTGRAY);
+        description.setTextSize(14);
+        panel.addView(toggle);
+        panel.addView(description);
+        AlertDialog dialog = new AlertDialog.Builder(this, R.style.ModernDialogTheme)
+                .setTitle("عرض المتصفح المخفي")
+                .setView(panel)
+                .setPositiveButton("حفظ", null)
+                .setNegativeButton("إغلاق", null)
+                .create();
+        dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                .setOnClickListener(v -> {
+                    prefs.edit().putBoolean("show_hidden_browser", toggle.isChecked()).apply();
+                    Toast.makeText(this, toggle.isChecked()
+                            ? "تم تفعيل عرض المتصفح المخفي" : "تم إخفاء المتصفح المخفي", Toast.LENGTH_SHORT).show();
+                    dialog.dismiss();
+                }));
+        dialog.show();
+    }
 
     private void showDataUsageDialog() {
         SharedPreferences usage = getSharedPreferences("AboEzzatSharePrefs", MODE_PRIVATE | MODE_MULTI_PROCESS);
