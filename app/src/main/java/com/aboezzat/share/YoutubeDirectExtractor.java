@@ -106,23 +106,35 @@ public final class YoutubeDirectExtractor {
      * persisted or logged.
      */
     private static String buildYouTubeSessionAuthorization(String cookies) {
-        String sapisid = cookieValue(cookies, "SAPISID");
-        if (sapisid == null) sapisid = cookieValue(cookies, "__Secure-3PAPISID");
-        if (sapisid == null) sapisid = cookieValue(cookies, "__Secure-1PAPISID");
-        if (sapisid == null) return null;
+        String timestamp = String.valueOf(System.currentTimeMillis() / 1000L);
+        String origin = "https://www.youtube.com";
+        StringBuilder authorization = new StringBuilder();
+        appendSessionProof(authorization, cookies, "SAPISID", "SAPISIDHASH", timestamp, origin);
+        appendSessionProof(authorization, cookies, "__Secure-1PAPISID",
+                "SAPISID1PHASH", timestamp, origin);
+        appendSessionProof(authorization, cookies, "__Secure-3PAPISID",
+                "SAPISID3PHASH", timestamp, origin);
+        return authorization.length() == 0 ? null : authorization.toString();
+    }
+
+    private static void appendSessionProof(StringBuilder output, String cookies,
+                                           String cookieName, String proofName,
+                                           String timestamp, String origin) {
+        String secret = cookieValue(cookies, cookieName);
+        if (secret == null) return;
         try {
-            String timestamp = String.valueOf(System.currentTimeMillis() / 1000L);
-            String origin = "https://www.youtube.com";
-            String input = timestamp + " " + sapisid + " " + origin;
+            String input = timestamp + " " + secret + " " + origin;
             byte[] digest = MessageDigest.getInstance("SHA-1")
                     .digest(input.getBytes(StandardCharsets.UTF_8));
             StringBuilder hex = new StringBuilder(digest.length * 2);
             for (byte value : digest) {
                 hex.append(String.format(Locale.ROOT, "%02x", value & 0xff));
             }
-            return "SAPISIDHASH " + timestamp + "_" + hex;
+            if (output.length() > 0) output.append(' ');
+            output.append(proofName).append(' ').append(timestamp)
+                    .append('_').append(hex);
         } catch (Exception ignored) {
-            return null;
+            // A missing SHA-1 provider must not break ordinary anonymous extraction.
         }
     }
 
