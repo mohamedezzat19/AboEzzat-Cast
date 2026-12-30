@@ -523,8 +523,12 @@ public class BrowserActivity extends Activity {
 
         hiddenSocialCapture = getIntent() != null
                 && getIntent().getBooleanExtra("hidden_social_capture", false);
-        hiddenSocialDebug = hiddenSocialCapture && getIntent() != null
-                && getIntent().getBooleanExtra("hidden_social_debug", false);
+        SharedPreferences hiddenBrowserPrefs = getSharedPreferences("AboEzzatSharePrefs", MODE_PRIVATE);
+        // Global opt-in diagnostic view: reveal any share-sheet hidden capture WebView,
+        // regardless of the source app or platform that initiated the share.
+        hiddenSocialDebug = hiddenSocialCapture && (
+                getIntent() != null && getIntent().getBooleanExtra("hidden_social_debug", false)
+                || hiddenBrowserPrefs.getBoolean("show_hidden_browser", false));
         if (hiddenSocialCapture) {
             hiddenSocialCaptureStartedAtMs = System.currentTimeMillis();
             if (!hiddenSocialDebug && hiddenSocialLoadingOverlay != null) {
