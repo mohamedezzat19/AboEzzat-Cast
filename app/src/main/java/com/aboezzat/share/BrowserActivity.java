@@ -4843,7 +4843,7 @@ public class BrowserActivity extends Activity {
 
     private void extractYouTubeForPage(String pageUrl, boolean castAfterExtraction) {
         if (!isYouTubePageUrl(pageUrl)) return;
-        // When a shared link is deliberately routed through the visible hidden-
+        // [publish-release] When a shared link is deliberately routed through the visible hidden-
         // browser diagnostic window, resolve YouTube inside that WebView session
         // and continue to Cast automatically after a successful extraction.
         castAfterExtraction = castAfterExtraction || hiddenSocialCapture;
