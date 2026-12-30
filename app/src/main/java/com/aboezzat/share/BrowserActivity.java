@@ -4846,6 +4846,7 @@ public class BrowserActivity extends Activity {
         // [publish-release] When a shared link is deliberately routed through the visible hidden-
         // browser diagnostic window, resolve YouTube inside that WebView session
         // and continue to Cast automatically after a successful extraction.
+        // [publish-release] Keep the capture decision immutable for async callbacks.
         final boolean requestCastAfterExtraction = castAfterExtraction || hiddenSocialCapture;
         final long requestGeneration;
         synchronized (this) {
